@@ -16,5 +16,5 @@
     "isolatedModules": true,
     "skipLibCheck": true
   },
-  "include": ["server", "shared", "src", "tests", "tools", "vite.config.ts"]
+  "include": ["server", "shared", "src", "tests", "scripts", "tools", "vite.config.ts"]
 }
