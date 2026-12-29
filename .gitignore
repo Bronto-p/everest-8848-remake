@@ -15,3 +15,6 @@ artifacts/
 
 # Original-resolution browser captures stay local. The report uses JPEG exports.
 docs/original/*.png
+docs/compare/m4-*.png
+docs/compare/m5-*.png
+docs/compare/m6-*.png

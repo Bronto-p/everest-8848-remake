@@ -1,0 +1,10 @@
+{
+  "a": {
+    "flow": "2 L/min",
+    "forward": 1,
+    "label": "落冰将至 · 蹲下或抓绳"
+  },
+  "after": "eyes",
+  "before": "follow",
+  "end": 0
+}

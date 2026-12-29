@@ -16,9 +16,9 @@ export class ToyRuntime extends EventTarget {
     this.close = saveLocal
   }
 
-  start() {
+  start(inHost = true) {
     if (this.detach) return
-    this.detach = watchToy(api => this.attach(api))
+    this.detach = inHost ? watchToy(api => this.attach(api)) : () => {}
     window.addEventListener('pagehide', this.close)
     window.addEventListener('online', this.sync)
   }

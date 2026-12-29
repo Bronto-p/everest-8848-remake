@@ -198,6 +198,7 @@ export function step(c: Course, p: Climber, controls: Controls, dt: number) {
   const unsteady = crossing && !rope && c.route !== 'free'
   const paced = fast && p.stamina > 8 && !crouch
   const speed = (paced ? 9.2 : 5.6) * (high > 0.68 && !hot(p, 'crampons') ? 0.63 : 1)
+    * (high > 0.32 && !has(p, 'boots') ? 0.78 : 1) * (crossing && !has(p,'axe') ? 0.72 : 1)
     * (p.stamina < 5 ? 0.54 : 1) * (rope || crouch ? 0.72 : 1) * (unsteady ? 0.4 : 1)
   const maxSide = laneWidth(c.route)
   if (!locked) {
@@ -252,6 +253,7 @@ export function step(c: Course, p: Climber, controls: Controls, dt: number) {
   if (c.mission === 'climb' && !p.summit && p.s >= lengthOf(c)) {
     p.summit = p.returning = true
     p.top = SUMMIT
+    p.heldUntil = p.time + 3.2
     tell(p, 'summit')
   }
   if (p.s <= 0.1 && p.returning) {
