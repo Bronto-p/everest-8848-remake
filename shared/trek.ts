@@ -1,5 +1,5 @@
 import {
-  BASE, SUMMIT, LENGTH, RESCUE_TIME, CACHES, altitude, cacheAt, clamp, conditions,
+  BASE, SUMMIT, LENGTH, RESCUE_TIME, CACHES, altitude, bridgeEdge, cacheAt, clamp, conditions,
   countBits, inCrossing, laneWidth, lengthOf, stationAt,
 } from './route.ts'
 import type { Course } from './route.ts'
@@ -60,6 +60,7 @@ export interface Climber {
   iceLane: number
   warmUntil: number
   heldUntil: number
+  shelterUntil?: number
   hitUntil: number
   notice: Notice
   noticeAt: number
@@ -145,10 +146,7 @@ export function act(c: Course, p: Climber, a: Action) {
       if (!has(p, 'tent')) return tell(p, 'needGear')
       if (inCrossing(c, p.s) || p.s > LENGTH[c.route] * 0.94) return tell(p, 'wrongPlace')
       if (!take(p, 'fuel')) return
-      p.heldUntil = p.time + 4
-      p.stamina = 100
-      p.temperature = 37
-      p.health = Math.min(100, p.health + 15)
+      p.shelterUntil = p.heldUntil = p.time + 5
       p.frozen = false
       return tell(p, 'camp')
     case 'oxygen+':
@@ -184,10 +182,19 @@ export function assist(giver: Climber, buddy: Climber) {
   tell(buddy, 'shared')
   tell(giver, 'shared')
 }
-export function step(c: Course, p: Climber, controls: Controls, dt: number) {
+export function step(c: Course, p: Climber, controls: Controls, dt: number, anchor = 0) {
   if (p.outcome !== 'active' || dt <= 0) return
   p.time += dt
   if (c.mission === 'recovery' && p.time >= RESCUE_TIME) return end(p, 'failed', 'timeout')
+  if(p.shelterUntil!==undefined){
+    const sheltered = Math.max(0, Math.min(dt,p.shelterUntil-p.time+dt))
+    p.stamina=Math.min(100,p.stamina+20*sheltered)
+    p.health=Math.min(100,p.health+3*sheltered)
+    p.temperature=Math.max(p.temperature,Math.min(37,p.temperature+1.3*sheltered))
+    if(p.time<p.shelterUntil)return
+    delete p.shelterUntil
+    if(p.nextIce<=p.time+3.3)p.nextIce=p.time+9
+  }
   const high = p.s / LENGTH[c.route]
   const { wind, gust, squall } = conditions(c, p.s, p.time)
   const crossing = inCrossing(c, p.s)
@@ -205,13 +212,13 @@ export function step(c: Course, p: Climber, controls: Controls, dt: number) {
     p.s = clamp(p.s + forward / norm * dt * speed, 0, lengthOf(c))
     const drift = (wind > 54 && !crouch && !rope) ? gust * (wind - 54) * 0.052 : 0
     p.x = clamp(p.x + (side / norm * 3.7 + drift) * dt, -maxSide, maxSide)
-    if (rope) p.x *= Math.exp(-4 * dt)
+    if (rope) p.x = anchor + (p.x - anchor) * Math.exp(-4 * dt)
     if (unsteady && effort > 0 && p.hitUntil <= p.time) {
       p.health = Math.max(0, p.health - 9)
       p.hitUntil = p.time + 3.5
       tell(p, 'tether')
     }
-    if (crossing && c.route !== 'free') p.x = clamp(p.x, -0.86, 0.86)
+    if (crossing && c.route !== 'free') p.x = clamp(p.x, -bridgeEdge(c), bridgeEdge(c))
     if (Math.abs(p.x) >= maxSide - 0.1 && c.route !== 'free' && p.hitUntil <= p.time) {
       p.hitUntil = p.time + 2.5
       p.stamina = Math.max(0, p.stamina - 8)

@@ -3,7 +3,7 @@ import { rest, type Controls } from '../../shared/trek.ts'
 
 const bindings:Record<string,string>={
   KeyF:'interact', KeyV:'view', KeyT:'camp', KeyM:'guide', KeyN:'watch', KeyB:'bag', KeyG:'map',
-  KeyP:'pace', KeyQ:'oxygen-', KeyE:'oxygen+', KeyH:'hide', KeyR:'center', KeyZ:'walk',
+  KeyP:'pace', KeyQ:'oxygen-', KeyE:'oxygen+', KeyH:'hide', KeyR:'center', KeyZ:'walk', KeyK:'photo',
   Digit1:'shell',Digit2:'goggles',Digit3:'lamp',Digit4:'spikes',Digit5:'bag',Escape:'back',
 }
 const held:Record<string,string>={

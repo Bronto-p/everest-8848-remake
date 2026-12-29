@@ -29,6 +29,7 @@ export function hud(online:boolean){
       <div id="team-mates"></div>
     </div>
     <div id="cue" class="cue" aria-live="polite"></div>
+    <button class="dispatch" id="dispatch" data-cmd="log" aria-label="打开电台日志"></button>
     <div class="context-action" id="context"></div>
     <div class="controls">
       <div class="touch-pad">
@@ -69,6 +70,8 @@ function bar(id:string,progress:number){
 
 export function renderHud(run:Trek,view:View,input:Input){
   const p=run.body,c=run.course,goal=run.destination
+  const shelter=Boolean(p.shelterUntil&&p.time<p.shelterUntil)
+  document.querySelector('.hud')?.classList.toggle('resting',shelter)
   const alt=altitude(c,p.s)
   setText('alt',alt>8848.85?'8848.86':String(Math.floor(alt)))
   setText('next',goal.name+' · '+Math.round(Math.abs(goal.at-p.s))+' m')
@@ -86,7 +89,7 @@ export function renderHud(run:Trek,view:View,input:Input){
   const latest=p.time-p.noticeAt<3.25?noticeText[p.notice]:''
   const message=warning||latest||''
   setText('cue',message,Boolean(warning))
-  const a=run.prompt
+  const a=shelter?null:run.prompt
   const context=byId('context')!
   if(context.dataset.action!==(a??'')){
     context.dataset.action=a??''
@@ -103,7 +106,12 @@ export function renderHud(run:Trek,view:View,input:Input){
   document.querySelector('.fast-hotkey')?.classList.toggle('active',view.controls.fast)
   document.querySelector('.low')?.classList.toggle('active',view.controls.crouch)
   document.querySelector('.tether')?.classList.toggle('active',view.controls.rope)
-  const crew=view.others.map(o=>'队员 '+(o.slot+1)+'　'+(o.online?Math.round(altitude(c,o.body.s))+' m':'掉线')+(o.message?'　'+o.message:'')).join('\n')
+  const crew=view.others.map(o=>{
+    const body=o.body
+    const label=body.outcome==='safe'?'已返营':body.outcome==='failed'?'遇险':!o.online?'掉线':
+      body.shelterUntil?'扎营':Math.floor(altitude(c,body.s))+' m'
+    return '队员 '+(o.slot+1)+'　'+label+(o.message?'　'+o.message:'')
+  }).join('\n')
   setText('team-mates',crew)
 }
 

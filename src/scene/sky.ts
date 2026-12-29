@@ -36,6 +36,9 @@ export const atmosphere = () => ({
   storm: { value: 0 },
   lightLevel: { value: 0.98 },
   warmth: { value: 0.82 },
+  head: { value: new Vector3(0,0,-1) },
+  lamp: { value: 0 },
+  cloudsBelow: { value: 0 },
 })
 export type Air = ReturnType<typeof atmosphere>
 export const skyCommon = `

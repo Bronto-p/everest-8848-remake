@@ -185,3 +185,44 @@ test('repeated unconfirmed starts cannot cycle out both pending records',()=>{
   assert.equal(app.load('auto')?.course.seed,22)
   assert.equal(app.load('previous')?.course.seed,11)
 })
+
+test('all shelter occupants recover progressively and cannot move or spend fuel twice',()=>{
+  const t=new Trek(standardSetup())
+  Object.assign(t.body,{temperature:33,health:50,stamina:10,s:411})
+  t.act('camp')
+  const fuel=t.body.stock.fuel
+  t.act('camp')
+  assert.equal(t.body.stock.fuel,fuel)
+  for(let i=0;i<50;i++)t.update({...rest(),forward:1},.05)
+  assert.equal(t.body.s,411)
+  assert.ok(t.body.health>56&&t.body.health<59)
+  assert.ok(t.body.stamina>59&&t.body.stamina<61)
+  for(let i=0;i<52;i++)t.update(rest(),.05)
+  assert.equal(t.body.shelterUntil,undefined)
+  assert.ok(t.body.temperature>=36.9)
+})
+
+test('reduced terrain grids retain the complete perimeter, without holes or reversed faces',async()=>{
+  const {coarseFaces}=await import('../src/scene/terrain.ts')
+  for(const stride of [2,4]){
+    const width=83,left=6,right=72,start=2,end=85
+    const faces=coarseFaces(width,left,right,start,end,stride)
+    const vertices=new Set(faces)
+    for(let i=left;i<=right;i++){
+      assert.ok(vertices.has(i+start*width))
+      assert.ok(vertices.has(i+end*width))
+    }
+    for(let j=start;j<=end;j++){
+      assert.ok(vertices.has(left+j*width))
+      assert.ok(vertices.has(right+j*width))
+    }
+    let sum=0
+    for(let i=0;i<faces.length;i+=3){
+      const a=faces[i],b=faces[i+1],c=faces[i+2]
+      const area=((b%width-a%width)*(Math.floor(c/width)-Math.floor(a/width))-(c%width-a%width)*(Math.floor(b/width)-Math.floor(a/width)))/2
+      assert.ok(area>0)
+      sum+=area
+    }
+    assert.equal(sum,(right-left)*(end-start))
+  }
+})

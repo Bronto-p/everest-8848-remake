@@ -30,6 +30,20 @@ function radio(){
   k.box([0,.054,.038],[.063,.006,.004],coal)
   return k.build()
 }
+function ascender(){
+  const k=new Model()
+  k.tube([[-.19,-.42,.34],[-.11,-.169,.126],[-.079,.021,-.003],[-.077,.11,-.031],[-.064,.152,-.154]],.011,'#f29b28',20,8)
+  k.plate([[-.122,.148],[-.037,.145],[.019,.088],[.005,.067],[-.048,.105],[-.107,.093]],.026,'#ce4c20',[0,0,-.047])
+  k.rod([-.108,.124,-.039],[-.079,-.125,.025],.016,'#ce4c20',.013)
+  k.rod([-.08,-.117,.03],[.01,-.139,.023],.014,'#bd3c1a')
+  k.rod([.01,-.14,.019],[0,.099,-.021],.015,coal,.018,12)
+  k.rod([-.101,.098,-.062],[-.101,.098,-.003],.022,silver,.023,12)
+  k.rod([-.101,.098,-.006],[-.101,.098,.002],.012,slate,.012,10)
+  k.rod([-.061,.088,-.029],[-.033,.05,.016],.012,coal)
+  k.ring([-.064,-.101,.039],.024,.006,silver,[.13,-.16,.29],[1,1.56,1],17)
+  k.tube([[-.073,-.13,.032],[-.013,-.209,.067],[-.053,-.306,.209],[-.23,-.36,.389]],.01,'#d06b20')
+  return k.build()
+}
 function firstArm(sign: number, color:string, texture: Texture) {
   const kit=glove(sign,color)
   quilt(kit,[[.115,.077,.079],[.21,.085,.088],[.31,.093,.099],[.42,.105,.111],
@@ -51,6 +65,8 @@ export class Hands {
   private flask = new Mesh(drink(),paint(.28,.46))
   private snack = new Mesh(bar(),paint())
   private device = new Mesh(radio(),paint())
+  private safety = new Mesh(ascender(),paint(.49,.24))
+  private center = new Vector3()
   private until = 0
   private motion: Action | null = null
 
@@ -58,9 +74,14 @@ export class Hands {
     this.left=firstArm(-1,suits[color],texture)
     this.right=firstArm(1,suits[color],texture)
     this.root.add(this.left.group,this.right.group)
-    this.right.group.add(this.flask,this.snack,this.device)
+    this.right.group.add(this.flask,this.snack,this.device,this.safety)
   }
   reset() { this.until=0;this.motion=null }
+  ropeExit(target:Vector3){
+    if(!this.safety.visible)return false
+    this.safety.localToWorld(target.set(-.064,.152,-.154))
+    return true
+  }
   animate(action: Action, time:number) {
     this.motion=action
     this.until=time+(action==='drink'?2.1:1.3)
@@ -73,7 +94,7 @@ export class Hands {
       const {group,wrist,tool}=part
       const step=Math.sin(phase)*s*effort
       const sway=Math.sin(time*2.17)*.0044 + .013*step + .008*Math.cos(phase*2)*effort
-      const lift=i?move:rope*.66
+      const lift=i?Math.max(move,rope*.58):rope*.22
       const thin=Math.min(1,Math.max(.25,aspect*.74))
       const reach=(1-thin)*.22
       group.scale.setScalar(.70-(1-thin)*.39)
@@ -81,7 +102,7 @@ export class Hands {
         -.215+sway+lift*.136-(1-thin)*.126, -.52-.032*step-reach+lift*.026)
       group.rotation.set(-.05+.034*step+.13*lift, -s*.16, s*.084+.025*step)
       wrist.rotation.set(Math.PI*.681, s*.19,-s*.29)
-      const grip = new Vector3(-s*.036,-.075,-.036).applyEuler(wrist.rotation)
+      const grip = this.center.set(-s*.036,-.075,-.036).applyEuler(wrist.rotation)
       tool.position.copy(grip)
       tool.rotation.set(-.31+step*.11,i?-.43:.1,i?.27-step*.1:.22+step*.05)
       if(i){
@@ -94,8 +115,12 @@ export class Hands {
           obj.position.y+=.047
           obj.rotation.z=.2+move*(obj===this.flask?.75:.16)
         }
-        tool.visible=axe&&!this.flask.visible&&!this.snack.visible&&!this.device.visible&&rope<.5
-      } else tool.visible=rope<.5
+        const busy=this.flask.visible||this.snack.visible||this.device.visible
+        this.safety.visible=!busy&&rope>=.5
+        this.safety.position.copy(grip)
+        this.safety.rotation.set(-.11,-.32,.07+step*.056)
+        tool.visible=axe&&!busy&&rope<.5
+      } else tool.visible=true
     }
   }
 }

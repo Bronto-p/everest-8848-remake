@@ -7,6 +7,22 @@ import { Model, type P } from './model.ts'
 import { visibility } from './debris.ts'
 
 const red = '#e73712', gold = '#ffac15', steel = '#a8bccb', rubber = '#18293c'
+export function nextAnchor(g:Ground,c:Course,s:number,x:number,dir:number){
+  const length=LENGTH[c.route], span=9.4*length/960
+  const spacing=c.route==='free'?37:13
+  const idx=Math.min(Math.floor((length-28.01)/spacing),Math.max(0,Math.round((s+dir*7-18)/spacing)))
+  const peg=18+idx*spacing
+  if(c.route!=='free'){
+    for(const t of CROSSINGS[c.route]){
+      const mid=t*length
+      if(Math.abs(s-mid)>span+5&&Math.abs(peg-mid)>=10)continue
+      const i=Math.max(-2,Math.min(2,Math.round((s+dir*4-mid)/(span/2))))
+      const offset=c.twoBridges?(x<0?-.99:.99):0
+      return g.position(mid+i*span/2,offset+dir*.98,1.08)
+    }
+  }
+  return g.position(peg,1.57,.982)
+}
 function pin(k: Model, at: P, size = 1) {
   const [x,y,z] = at
   const rod = (a:number,b:number,r:number,color:string) => k.rod([x,y+a*size,z],[x,y+b*size,z],r*size,color)
@@ -15,9 +31,9 @@ function pin(k: Model, at: P, size = 1) {
   k.ring([x,y+size*1.08,z],.047,.012,steel)
 }
 
-function bridge(g: Ground, at: number, material: Material) {
+function bridge(g: Ground, at: number, material: Material, offset=0) {
   const k = new Model(), span = 9.4 * LENGTH[g.route] / 960
-  const section = (s: number, x: number, dy: number) => g.position(s, x, dy).toArray()
+  const section = (s: number, x: number, dy: number) => g.position(s, x+offset, dy).toArray()
   for (const side of [-1,1]) {
     const rail: P[] = [], cable: P[] = []
     for(let i=0; i<=20; i++) {
@@ -40,6 +56,7 @@ function bridge(g: Ground, at: number, material: Material) {
       if(i%2===0)k.rod(rail[i],cable[i],.006,'#7d8287')
     }
     for (const direction of [-1,1]) {
+      if (offset && side*offset<0)continue
       const s=at+span*direction
       const end = section(s+direction*1.4,side*1.84,-.02)
       k.rod(section(s,side*.98,1.16),end,.02,red)
@@ -62,7 +79,7 @@ function bridge(g: Ground, at: number, material: Material) {
   mesh.userData.end=at+span
   return mesh
 }
-function routeLines(g: Ground, material: Material) {
+function routeLines(g: Ground, material: Material, double:boolean) {
   const items = new Group()
   const length=LENGTH[g.route], spacing=g.route==='free' ? 37 : 13
   for(let low=18;low<length-10;low+=spacing*8){
@@ -93,7 +110,9 @@ function routeLines(g: Ground, material: Material) {
     m.castShadow=true
     items.add(m)
   }
-  if(g.route!=='free') for(const t of CROSSINGS[g.route])items.add(bridge(g,t*length,material))
+  if(g.route!=='free') for(const t of CROSSINGS[g.route]){
+    for(const offset of double?[-.99,.99]:[0])items.add(bridge(g,t*length,material,offset))
+  }
   for(const ratio of [.39,.65,.84]){
     const p=g.position(length*ratio,-5.2,-.13)
     const shelter = new Mesh(tentModel('#fbae20','#e86422'),material)
@@ -136,7 +155,7 @@ export class Trail {
   private markers: { object: Group; lamp: MeshBasicMaterial; index: number }[] = []
   private recovery: boolean
   constructor(g: Ground, c: Course, material: Material) {
-    this.root=routeLines(g,material)
+    this.root=routeLines(g,material,!!c.twoBridges)
     this.recovery=c.mission==='recovery'
     const stations=this.recovery ? CACHES : STATIONS.map(t=>t*LENGTH[c.route])
     const model = this.recovery ? recorder() : instrument()

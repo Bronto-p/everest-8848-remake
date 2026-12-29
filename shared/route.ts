@@ -6,6 +6,7 @@ export interface Course {
   route: Route
   mission: Mission
   seed: number
+  twoBridges?: boolean
 }
 
 export const BASE = 5200
@@ -30,6 +31,10 @@ export const stationAt = (c: Course, s: number) =>
   STATIONS.findIndex(t => Math.abs(t * LENGTH[c.route] - s) < 10)
 export const cacheAt = (s: number) => CACHES.findIndex(x => Math.abs(x - s) < 9)
 export const laneWidth = (route: Route) => route === 'free' ? 28 : 6
+export const bridgeEdge = (c: Course) => c.twoBridges ? 1.78 : .8
+export const teamLane = (slot: number) => (slot % 2 ? 1 : -1) * (slot < 2 ? .5 : 1.49)
+export const tentLane = (x:number, slot?:number) => slot===undefined || Math.abs(x)>6 ? x
+  : (slot % 2 ? 1 : -1) * (slot < 2 ? 2.35 : 5.15)
 export const countBits = (mask: number) => {
   let n = mask >>> 0, count = 0
   while (n) { n &= n - 1; count++ }

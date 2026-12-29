@@ -123,3 +123,36 @@ for (const leave of [true, false]) {
     assert.equal(r.size, 0)
   })
 }
+
+test('four players on a rope maintain separate lanes across both bridges, without a progress advantage',()=>{
+  const service=new Rooms(), group=[new Agent(),new Agent(),new Agent(),new Agent()]
+  service.command(group[0],host,0)
+  for(const other of group.slice(1))service.command(other,{type:'join',code:group[0].ticket.code},0)
+  service.command(group[0],{type:'start'},1)
+  assert.equal(group[3].state.course.twoBridges,true)
+  for(let tick=1;tick<=2140;tick++){
+    if(tick%4===0)for(const peer of group)service.command(peer,{type:'input',seq:tick,controls:{...rest(),forward:1,fast:true,rope:true}},tick*50)
+    service.advance(tick*50,.05,tick%8===0)
+    if(tick%8!==0)continue
+    const people=group[0].state.members
+    assert.equal(people.length,4)
+    assert.equal(new Set(people.map(m=>m.body.s)).size,1)
+    const x=people.map(m=>m.body.x).sort((a,b)=>a-b)
+    for(let i=1;i<4;i++)assert.ok(x[i]-x[i-1]>.85)
+    if(tick>50)assert.ok(x[0]>=-1.78 && x[3]<=1.78)
+  }
+})
+
+test('a four-person group pushed to the same edge cannot collapse into one body',()=>{
+  const service=new Rooms(), group=[new Agent(),new Agent(),new Agent(),new Agent()]
+  service.command(group[0],host,0)
+  for(const other of group.slice(1))service.command(other,{type:'join',code:group[0].ticket.code},0)
+  service.command(group[0],{type:'start'},1)
+  for(let tick=1;tick<120;tick++) {
+    if(tick%4===0)for(const peer of group)service.command(peer,{type:'input',seq:tick,controls:{...rest(),side:1}},tick*50)
+    service.advance(tick*50,.05,tick===119)
+  }
+  const positions=group[0].state.members.map(m=>m.body.x).sort((a,b)=>a-b)
+  assert.ok(positions.at(-1)!<=6)
+  for(let i=1;i<4;i++)assert.ok(positions[i]-positions[i-1]>.85)
+})

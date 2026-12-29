@@ -183,7 +183,7 @@ export class Trek {
   }
   get warning(){
     const p=this.body
-    if(p.time<p.heldUntil&&p.notice==='camp')return '营地休整中'
+    if(p.shelterUntil&&p.time<p.shelterUntil)return '休整 '+Math.ceil(p.shelterUntil-p.time)+'s · 体力 '+Math.round(p.stamina)+'% · '+p.temperature.toFixed(1)+'°C'
     if(p.nextIce-p.time<3.3&&p.s>35)return '落冰将至 · 蹲下或抓绳'
     if (p.frozen)return '氧阀冻结 · 解冻后恢复供氧'
     const sign=p.returning?-1:1

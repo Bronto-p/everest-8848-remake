@@ -20,9 +20,9 @@ function render(){
   if(params.has('stats'))output.textContent=JSON.stringify({loadMs:Math.round(load),...scene.stats})
   return scene.stats
 }
-function inspect(values:Partial<View>={},s=0,returning=false) {
+function inspect(values:Partial<View>={},s=0,returning=false,seconds=0) {
   Object.assign(view,values)
-  state.s=s;state.returning=returning
+  state.s=s;state.returning=returning;state.time=seconds
   scene.prepare(course,0)
   render()
   return render()
