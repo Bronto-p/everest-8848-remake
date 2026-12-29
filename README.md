@@ -6,3 +6,6 @@
 - [工作记录](docs/PROGRESS.md)
 
 本项目不提供参考作品的源码或资源。请勿将游戏内容当作现实登山指引。
+
+- [原版评测](docs/original-audit.md)
+- [对照记录](docs/compare.md)

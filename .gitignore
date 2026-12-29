@@ -12,3 +12,6 @@ release/
 test-results/
 artifacts/
 *.tsbuildinfo
+
+# Original-resolution browser captures stay local. The report uses JPEG exports.
+docs/original/*.png
