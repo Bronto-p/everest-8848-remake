@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>远征联机 · 双端验证</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f4f5;color:#192a33;font:15px/1.5 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:820px;margin:auto;padding:clamp(16px,5vw,42px)}header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:25px;line-height:1.2;margin:8px 0}h2{font-size:15px;margin:22px 0 6px}small{color:#526772;letter-spacing:.1em;font-weight:650}
+#radio{font-weight:650;color:#197454}section{padding:18px;background:white;border:1px solid #dbe1e2;border-radius:12px;margin:20px 0 10px}
+nav{display:flex;flex-wrap:wrap;gap:8px}button,select,input{padding:9px 14px;min-height:42px;background:#fff;color:#243943;border:1px solid #bcccd1;border-radius:7px;font:inherit;font-weight:580;cursor:pointer}button:enabled:hover{border-color:#155d68;color:#155d68}button.primary:enabled{background:#115764;border-color:#115764;color:white}button:disabled{opacity:.42;cursor:auto}input{max-width:110px;letter-spacing:1px}
+#details{font-size:15px;font-weight:650;min-height:23px}#people{display:grid;gap:18px;padding:8px 0}.line{display:flex;flex-wrap:wrap;gap:5px 20px;align-items:center}.line strong{margin-right:auto}.rail{height:7px;background:#edf0f0;border-radius:5px;position:relative;margin:11px 4px 0}
+.rail b,.rail i{position:absolute;top:50%;transform:translate(-50%,-50%);border-radius:50%}.rail b{width:10px;height:10px;background:#798f99}.rail b.active{background:#d35d18}.rail i{width:16px;height:16px;background:#12736a;border:2px solid white;box-shadow:0 0 0 1px #12736a}#log{margin:0;padding:0;list-style:none;color:#3a5362;font-size:14px;min-height:3em}#log li{padding:4px 0;border-top:1px solid #dbe1e2}
+#log time{margin-right:16px;font-family:ui-monospace,monospace;color:#5d737c}p{margin:6px 0;color:#56707d;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<header><div><small>LOCALHOST · WEBSOCKET</small><h1>远征联机验证</h1></div><span id="radio">未连接</span></header>
+<p>开发工具 · 使用服务器实时位置。橙色标记表示已回收的记录仪。</p>
+<section>
+<nav id="setup"><select id="mission" aria-label="任务"><option value="recovery">回收撤离</option><option value="climb">结伴登顶</option></select><button id="match" class="primary">快速匹配</button><button id="host">创建房间</button><input id="code" aria-label="房间号" maxlength="6" placeholder="房间号"><button id="join">加入</button></nav>
+<div id="details" hidden></div><div id="people" hidden></div>
+<nav id="controls" hidden><button id="start">出发</button><button id="move">向前</button><button id="stop">停步</button><button id="take">取回记录仪</button><button id="back">折返</button><button id="share">送水</button><button id="run" class="primary">自动往返首站</button></nav>
+</section>
+<nav><button id="cycle">切换网络</button><button id="leave">离开队伍</button></nav>
+<h2>连接与事件</h2><ol id="log" aria-live="polite"></ol>
+</main>
+<script type="module" src="./room-lab.ts"></script>
+</body>
+</html>

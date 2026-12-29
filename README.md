@@ -9,3 +9,5 @@
 
 - [原版评测](docs/original-audit.md)
 - [对照记录](docs/compare.md)
+
+[联机服务、本地双端测试和部署说明](server/README.md)
