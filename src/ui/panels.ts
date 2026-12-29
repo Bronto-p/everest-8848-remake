@@ -10,7 +10,7 @@ import type { Quality } from '../scene/world.ts'
 import type { Radio } from '../../shared/radio.ts'
 import { SIGNALS } from '../../shared/wire.ts'
 
-export type Panel='safety'|'route'|'drills'|'detail'|'settings'|'board'|'saves'|'help'|'confirm'|'pause'|'bag'|'flow'|'watch'|'guide'|'journal'|'camp'|'team'|'online'|'join'|'room'|'leave'|'overwrite'|'warning'|'photo'
+export type Panel='safety'|'route'|'drills'|'detail'|'settings'|'board'|'saves'|'help'|'confirm'|'pause'|'bag'|'flow'|'watch'|'guide'|'journal'|'camp'|'team'|'online'|'join'|'room'|'leave'|'overwrite'|'warning'|'album'|'remove-shot'|'log'
 export interface Preferences {
   mute:boolean; quality:Quality; controls:'auto'|'touch'|'keys'; motion:boolean; reduced:boolean;
   skipFlight:boolean; sensitivity:number; camera:'eyes'|'follow'; safety:boolean
@@ -110,7 +110,7 @@ export function help() {
     ['W A S D / 方向键','前后移动、横移'],['鼠标拖动 / R','环视、回正视角'],['空格 / C','按住抓绳、蹲伏避险'],
     ['F','读取观测站、回收仪器或解冻'],['Q / E','降低、提高氧气流量'],['T / B','扎营、打开补给'],
     ['V / G / N','切换视角、地图、腕表'],['P / Z','快行、连续前行'],['1 – 4','外套、雪镜、头灯、冰爪'],
-    ['H / Esc','净屏、暂停或返回'],
+    ['K / H / Esc','拍照、净屏、暂停或返回'],
   ]
   return panel('操作说明',`<h3>触屏</h3>
     <p>左手移动摇杆，右手拖动画面环顾。点「前行」即可持续走，点「停步」或接管摇杆停下。横移避开落冰，在冰梯前按住「抓绳」。点海拔看地图，点血氧看腕表。</p>
@@ -123,7 +123,8 @@ export function pause(t:Trek, soundOn:boolean){
     <div class="control-grid">
       ${btn('map','地图','map')}${btn('watch','腕表','watch')}${btn('guide','任务','flag')}
       ${btn('bag','装备补给','pack')}${btn('camp','扎营','tent')}${btn('center','视角回正','focus')}
-      ${btn('pace','切换步速','bolt')}${btn('mute',soundOn?'静音':'打开声音',soundOn?'volume':'mute')}${btn('hide','净屏','eye')}
+      ${btn('pace','切换步速','bolt')}${btn('photo','拍照','camera')}${btn('hide','净屏','eye')}
+      ${btn('album','相册','journal')}${btn('mute',soundOn?'静音':'打开声音',soundOn?'volume':'mute')}${btn('log','日志','radio')}
       ${t.online?btn('team','队伍','group'):btn('saves','存档','save')}${btn('settings','设置','settings')}${btn('help','操作','help')}
     </div>
     ${btn('leave','返回营地','home','quiet wide')}`)
@@ -162,6 +163,7 @@ export function guide(t:Trek|undefined, j:Journal) {
   const goal=t?.destination
   return panel('远征手册',`${t&&b&&goal?`<div class="sync"><b>${goal.name} · ${Math.round(Math.abs(goal.at-b.s))} m</b>${btn('map','地图','map')}</div>
     <p>最高 ${num(b.top)} m　·　观测站 ${countBits(b.samples)}/4　·　仪器 ${countBits(b.caches)}/4</p>`:''}
+    ${row('album','远征相册','查看本机拍摄的山景和队伍合影。','camera')}
     ${row('help','入门与操作','输入方式、补给、供氧和地图','help')}
     <details open><summary>气象考察</summary><p>风雪窗口短暂。沿橙色路旗上行，在四座气象站旁读取数据，越过冰隙，登顶后原路返营。也可以在背包中选择提前下撤。</p></details>
     <details><summary>回收撤离</summary><p>风暴在 115 秒后封山。取回至少一台记录仪，折返大本营。走得越远，仪器价值越高。返回时才会计分。</p></details>

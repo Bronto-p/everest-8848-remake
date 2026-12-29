@@ -1,4 +1,4 @@
-import { Group, Mesh, type Material, type Texture } from 'three'
+import { Group, Mesh, type Material, type Texture, type Vector3 } from 'three'
 import { clamp } from '../../shared/route.ts'
 import { Model, paint, woven } from './model.ts'
 import { coal, gold, silver, slate, tape, suits, boot, crampon, glove, iceAxe, quilt, trekkingPole, watch } from './alpine-kit.ts'
@@ -112,6 +112,9 @@ export class ClimberRig {
     this.arms[1].tool.visible=gear.axe
     for(const limb of this.legs)limb.spikes.visible=gear.spikes
   }
+  ropeExit(point:Vector3){
+    this.arms[1].grip.getWorldPosition(point)
+  }
   pose({phase,stride,lean,incline,low,rope,time}:Pose) {
     const roll=Math.sin(phase)*stride
     const lift = Math.abs(Math.sin(phase))*stride
@@ -131,6 +134,7 @@ export class ClimberRig {
       hand.rotation.x=.11+Math.cos(phase)*.038*stride
       grip.rotation.x=bend-sleeve.rotation.x-fore.rotation.x-hand.rotation.x - (i?.41:.11) + swing*.48
       grip.rotation.z=i?-.1:.056
+      if(i===1&&rope>.5)this.arms[1].tool.visible=false
     })
     this.legs.forEach(({upper,shin,foot},i)=>{
       const a = phase + i*Math.PI

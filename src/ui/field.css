@@ -151,3 +151,22 @@ body[data-page=gear] #notice{top:calc(var(--top) + 38%)}
 @media(max-width:640px){
  body[data-page=play] #notice{top:calc(var(--top) + 107px);padding:7px 13px}
 }
+.hud.resting .controls,.hud.resting .context-action{visibility:hidden}
+.hud.resting .cue{bottom:calc(var(--edge) + 10px);background:#142532e6;border-color:#cba2659a;color:#ffe4b3}
+.dispatch{position:absolute;display:flex;text-align:left;top:calc(var(--edge) + 62px);right:var(--edge);background:#0d2134da;border-left:3px solid #ffc78f;border-radius:6px;white-space:normal;max-width:min(260px,30vw);font-size:13px;line-height:1.6;font-weight:500;padding:10px 14px;animation:arrive .38s ease}
+.dispatch:before{content:"电台";color:#ffbd7a;font-weight:650;white-space:nowrap;font-size:12px}
+.dispatch:empty,.hud.resting .dispatch,.hud:has(.cue:not(:empty)) .dispatch,.hud:has(.context-action:not(:empty)) .dispatch{display:none}
+@media(max-width:640px){
+ .dispatch{top:auto;right:var(--edge);left:var(--edge);bottom:calc(var(--edge) + 169px);max-width:none;font-size:12px;padding:7px 10px}
+}
+@media(max-width:640px) and (max-height:520px){.dispatch{bottom:143px;line-height:1.35}}
+.viewfinder{position:absolute;inset:0;padding:var(--gap);display:flex;flex-direction:column;align-items:center;justify-content:space-between;touch-action:none;cursor:grab}
+.viewfinder header,.viewfinder footer{display:flex;gap:20px;align-items:center;justify-content:space-between;width:100%;z-index:2}
+.viewfinder strong{font-size:15px;text-shadow:0 1px 7px #000;background:#07121f99;border-radius:22px;padding:7px 15px}
+.viewfinder .square{background:#0e1c2fc2;backdrop-filter:blur(4px);border-radius:50%;border:1px solid #fff6}
+.viewfinder footer{justify-content:center;gap:min(11vw,86px)}
+.shutter{border:3px solid #fff;box-shadow:0 1px 11px #08182b6e;background:#f8f4e8;background-clip:content-box;width:65px;height:65px;padding:4px;border-radius:50%}
+.framing{position:absolute;inset:19% 9% 24%;pointer-events:none}
+.framing i{position:absolute;width:23px;height:23px;border:solid #fff9;border-width:2px 0 0 2px}
+.framing i:nth-child(2){right:0;transform:rotate(90deg)}.framing i:nth-child(3){right:0;bottom:0;transform:rotate(180deg)}.framing i:nth-child(4){bottom:0;transform:rotate(270deg)}
+body[data-page=photo] #notice{top:calc(var(--top) + var(--gap) + 54px);bottom:auto;max-width:85%;font-size:13px}

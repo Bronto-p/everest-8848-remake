@@ -10,9 +10,9 @@ export class ToyRuntime extends EventTarget {
   private close: () => void
   private notify = () => this.dispatchEvent(new Event('change'))
 
-  constructor(saveLocal: () => void) {
+  constructor(saveLocal: () => void, localOnly=false) {
     super()
-    this.journal = new Journal()
+    this.journal = new Journal(undefined,localOnly)
     this.close = saveLocal
   }
 

@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import type { Course } from '../shared/route.ts'
+import { bridgeEdge, clamp, inCrossing, laneWidth, teamLane, type Course } from '../shared/route.ts'
 import { act, assist, newClimber, rest, step } from '../shared/trek.ts'
 import type { Controls } from '../shared/trek.ts'
 import { GRACE_MS, PROTOCOL, ROOM_SIZE } from '../shared/wire.ts'
@@ -153,6 +153,7 @@ export class Rooms {
 
   private begin(room: Room, now: number) {
     room.phase = 'running'
+    room.course.twoBridges = Array.from(room.seats.values()).some(s=>s.data.slot>=2)
     room.expires = now + gameTTL
   }
 
@@ -266,12 +267,33 @@ export class Rooms {
         if (seat.messageUntil <= now) seat.data.message = null
         if (seat.inputUntil <= now) seat.controls = rest()
         // Losing the radio stops movement, not the weather or the evacuation clock.
-        step(room.course, seat.data.body, seat.controls, dt)
+        step(room.course, seat.data.body, seat.controls, dt, teamLane(seat.data.slot))
       }
+      if(room.phase==='running')this.spaceTeam(room)
       if (this.cleanup(room, now)) continue
       const phase = room.phase
       this.finish(room, now)
       if (phase !== room.phase || changed || (broadcast && room.phase === 'running')) this.send(room)
+    }
+  }
+
+  private spaceTeam(room:Room) {
+    const people=Array.from(room.seats.values(),seat=>seat.data)
+      .filter(m=>m.body.outcome==='active'&&!m.body.shelterUntil)
+      .sort((a,b)=>a.body.x-b.body.x || teamLane(a.slot)-teamLane(b.slot))
+    if(people.length<2)return
+    const edge=(m:Member):number=>room.course.route!=='free' && inCrossing(room.course,m.body.s)
+      ? bridgeEdge(room.course) : laneWidth(room.course.route)
+    // Only push sideways. Do not award vertical progress or stop a teammate on the bridge.
+    const limits=people.map(edge)
+    const beside=(i:number,j:number)=>Math.abs(people[i].body.s-people[j].body.s)<=.96
+    for(let i=people.length-2;i>=0;--i){
+      for(let j=i+1;j<people.length;j++)if(beside(i,j))limits[i]=Math.min(limits[i],limits[j]-.88)
+    }
+    for(const [i,a] of people.entries()) {
+      let minimum=-edge(a)
+      for(let j=0;j<i;j++)if(beside(i,j))minimum=Math.max(minimum,people[j].body.x+.88)
+      a.body.x=clamp(a.body.x,minimum,limits[i])
     }
   }
 }

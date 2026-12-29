@@ -1,10 +1,10 @@
 import {
-  Box3, BufferAttribute, BufferGeometry, Group, Mesh, RepeatWrapping, ShaderMaterial,
-  Sphere, TextureLoader, Vector3,
+  Box3, BufferAttribute, BufferGeometry, DataTexture, Group, Mesh, RepeatWrapping, ShaderMaterial,
+  Sphere, TextureLoader, Vector3, LinearFilter, LinearMipmapLinearFilter, RGBAFormat,
 } from 'three'
 import { type Air, skyCommon } from './sky.ts'
 import { Ground, DEPTH } from './ground.ts'
-import { noise, smooth } from './noise.ts'
+import { BEHIND, CELL, GRID, WEST, noise, smooth } from './noise.ts'
 import { CROSSINGS, type Route } from '../../shared/route.ts'
 
 const loader = new TextureLoader()
@@ -14,6 +14,25 @@ async function mat(name: string) {
   texture.anisotropy = 4
   return texture
 }
+function mountainNormals(h:Uint16Array){
+  const data=new Uint8Array(h.length*4)
+  for(let r=0;r<GRID;r++)for(let c=0;c<GRID;c++){
+    const i=r*GRID+c
+    const x=(h[c?i-1:i]-h[c===GRID-1?i:i+1])/(CELL*64)
+    const z=(h[r===GRID-1?i:i+GRID]-h[r?i-GRID:i])/(CELL*64)
+    const mag=127.49/Math.sqrt(x*x+z*z+1)
+    data[4*i]=128+x*mag
+    data[4*i+1]=128+mag
+    data[4*i+2]=128+z*mag
+    data[4*i+3]=255
+  }
+  const tex=new DataTexture(data,GRID,GRID,RGBAFormat)
+  tex.generateMipmaps=true
+  tex.minFilter=LinearMipmapLinearFilter
+  tex.magFilter=LinearFilter
+  tex.needsUpdate=true
+  return tex
+}
 export async function mountains() {
   const [data, rock, snow, ice, dirt, shell] = await Promise.all([
     fetch('./art/massif.bin').then(r => {
@@ -22,32 +41,65 @@ export async function mountains() {
     }),
     mat('gneiss'), mat('firn'), mat('ice'), mat('moraine'), mat('shell'),
   ])
-  return { map: new Uint16Array(data), rock, snow, ice, dirt, shell }
+  const map=new Uint16Array(data)
+  return { map, rock, snow, ice, dirt, shell, reliefNormal:mountainNormals(map) }
 }
 export type Landscape = Awaited<ReturnType<typeof mountains>>
 
-function surfaceShader(air: Air, textures: Pick<Landscape, 'rock' | 'snow' | 'ice' | 'dirt'>) {
+function surfaceShader(air: Air, textures: Landscape) {
   return new ShaderMaterial({
     uniforms: { ...air, rock: { value: textures.rock }, snow: { value: textures.snow },
-      ice: { value: textures.ice }, dirt: { value: textures.dirt } },
+      ice: { value: textures.ice }, dirt: { value: textures.dirt }, reliefNormal:{value:textures.reliefNormal} },
     vertexShader: `
       attribute vec4 detail;
       varying vec3 world, slope;
+      attribute float wild;
+      varying float natural;
       varying vec4 site;
       void main(){
         world = position; slope = normal; site = detail;
+        natural = wild;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }
     `,
     fragmentShader: skyCommon + `
-      uniform sampler2D snow, rock, ice, dirt;
+      uniform sampler2D snow, rock, ice, dirt, reliefNormal;
+      varying float natural;
       varying vec3 world, slope;
       varying vec4 site;
+      uniform vec3 head;
+      uniform float lamp, cloudsBelow;
+      vec3 valleyCloud(vec3 rgb, vec3 v, float distanceToSurface){
+        if(cloudsBelow<.01 || v.y>-.052 || world.y>325.)return rgb;
+        float a=(cameraPosition.y-303.)/-v.y;
+        float b=min(distanceToSurface,(cameraPosition.y-166.)/-v.y);
+        if(b<=a)return rgb;
+        vec3 vapor=vec3(0.);
+        float transmission=1.;
+        for(int i=0; i<6; i++){
+          vec3 p=cameraPosition+v*mix(a,b,(float(i)+.5)/6.);
+          vec2 uv=(p.xz+vec2(clock*1.72,0.))*.0017;
+          float broad=texture2D(cloud,uv+vec2(.0003*p.y,.0)).r;
+          float cotton=texture2D(cloud,uv*3.79+vec2(0.,.0011*p.y)).r;
+          float ice=texture2D(cloud,uv*8.8+vec2(.12,.0006*p.y)).r;
+          float field=.68*broad+.21*cotton+.11*ice;
+          float height=smoothstep(164.,218.,p.y)*(1.-smoothstep(210.,304.,p.y));
+          float alpha=smoothstep(.29,.72,field*height+.048*storm)*.65;
+          float shine=smoothstep(184.,267.,p.y);
+          vec3 tint=mix(vec3(.523,.653,.798),vec3(1.,.967,.879),shine);
+          vapor+=tint*transmission*alpha*(.8+.31*field);
+          transmission*=1.-alpha;
+        }
+        return mix(rgb,rgb*transmission+vapor*lightLevel,cloudsBelow);
+      }
       void main() {
         vec3 eye = world - cameraPosition;
         float dist = length(eye);
         vec3 v = eye / dist;
         vec3 N = normalize(slope);
+        vec2 mountainUV=(vec2(world.x,-world.z)-vec2(${WEST}.0,${BEHIND}.0)+${CELL*.5})/${GRID*CELL};
+        vec3 ridgeN=texture2D(reliefNormal,mountainUV).rgb*2.-1.;
+        N=normalize(mix(N,ridgeN,.94*natural));
         vec3 flatN = normalize(cross(dFdx(world),dFdy(world)));
         N = normalize(mix(N, flatN, mix(.06,.31,smoothstep(.7,.95,1.-N.y))));
         float farMix = smoothstep(28.,490.,dist);
@@ -98,6 +150,8 @@ function surfaceShader(air: Air, textures: Pick<Landscape, 'rock' | 'snow' | 'ic
         float fog = 1.-exp(-haze*dist);
         fog = mix(fog,1.,smoothstep(1520.,2220.,dist));
         color = mix(color,horizon(v)*vec3(.86,.93,1.),clamp(fog + .25*cloudBand,0.,1.));
+        color = valleyCloud(color,v,dist);
+        color += vec3(.35,.34,.255)*lamp*smoothstep(.914,.993,dot(v,head))*(1.-smoothstep(2.,24.,dist))*(.55+albedo*.45);
         color = (color-.38)*1.095+.38;
         gl_FragColor = vec4(color,1.);
       }
@@ -134,6 +188,7 @@ export function buildMountain(g: Ground, air: Air, terrain: Landscape) {
   const w = columns.length, h = rows.length
   const positions = new Float32Array(w * h * 3)
   const details = new Float32Array(w * h * 4)
+  const wild = new Float32Array(w*h)
   const sun = air.sun.value
   const stack = [8, 20, 42, 76, 122, 197, 310]
   const group = new Group()
@@ -146,6 +201,7 @@ export function buildMountain(g: Ground, air: Air, terrain: Landscape) {
     for (let i = 0; i < w; i++) {
       const index = j * w + i, k = index * 3, l = index * 4
       const dx = columns[i], x = center + dx, y = g.terrain(x, q)
+      wild[index]=smooth(22,90,Math.hypot(dx,Math.max(-q-18,0,q-DEPTH)))
       positions[k] = x; positions[k + 1] = y; positions[k + 2] = -q
       let horizon = -1
       for (const range of stack) {
@@ -164,6 +220,7 @@ export function buildMountain(g: Ground, air: Air, terrain: Landscape) {
   }
   const pos = new BufferAttribute(positions, 3)
   const info = new BufferAttribute(details, 4)
+  const natural = new BufferAttribute(wild,1)
   const shared = new BufferGeometry()
   shared.setAttribute('position', pos)
   const faces = new Uint32Array((w - 1) * (h - 1) * 6)
@@ -194,7 +251,16 @@ export function buildMountain(g: Ground, air: Air, terrain: Landscape) {
       geometry.setAttribute('position', pos)
       geometry.setAttribute('normal', normals)
       geometry.setAttribute('detail', info)
-      geometry.setIndex(new BufferAttribute(indices, 1))
+      geometry.setAttribute('wild',natural)
+      const low=coarseFaces(w,begin,end,j,last,2)
+      const far=coarseFaces(w,begin,end,j,last,4)
+      const all=new Uint32Array(indices.length+low.length+far.length)
+      all.set(indices)
+      all.set(low,indices.length)
+      all.set(far,indices.length+low.length)
+      geometry.setIndex(new BufferAttribute(all, 1))
+      geometry.setDrawRange(0,indices.length)
+      geometry.userData.ranges=[[0,indices.length],[indices.length,low.length],[indices.length+low.length,far.length]]
       geometry.boundingBox = box
       geometry.boundingSphere = box.getBoundingSphere(new Sphere())
       const patch = new Mesh(geometry, material)
@@ -202,4 +268,30 @@ export function buildMountain(g: Ground, air: Air, terrain: Landscape) {
     }
   }
   return group
+}
+// Preserve every border vertex. Interior cells shrink with distance without T-junctions.
+export function coarseFaces(width:number, left:number, right:number, bottom:number, top:number, stride:number) {
+  const faces:number[]=[]
+  const nx=Math.max(1,Math.floor((right-left)/stride))
+  const ny=Math.max(1,Math.floor((top-bottom)/stride))
+  const ix=(i:number)=>left+Math.round((right-left)*i/nx)
+  const iy=(i:number)=>bottom+Math.round((top-bottom)*i/ny)
+  const index=(x:number,z:number)=>z*width+x
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const a=ix(i), b=ix(i+1), c=iy(j), d=iy(j+1)
+    const tl=index(a,c), tr=index(b,c), bl=index(a,d), br=index(b,d)
+    if(a>left&&b<right&&c>bottom&&d<top){
+      faces.push(tl,tr,bl,bl,tr,br)
+      continue
+    }
+    const middle=index(Math.floor((a+b)/2),Math.floor((c+d)/2))
+    const edge=(from:number,to:number,step:number)=>{
+      for(let n=from;n!==to;n+=step)faces.push(middle,n,n+step)
+    }
+    edge(tl,tr,c===bottom?1:b-a)
+    edge(tr,br,b===right?width:width*(d-c))
+    edge(br,bl,d===top?-1:a-b)
+    edge(bl,tl,a===left?-width:width*(c-d))
+  }
+  return new Uint32Array(faces)
 }

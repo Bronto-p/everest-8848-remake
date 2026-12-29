@@ -5,7 +5,7 @@ import './ui/panels.css'
 import { Radio, type RadioEvent } from '../shared/radio.ts'
 import { errors, SIGNALS, type Join } from '../shared/wire.ts'
 import { rest, type Action } from '../shared/trek.ts'
-import { conditions, countBits, LENGTH, type Route } from '../shared/route.ts'
+import { altitude, conditions, countBits, LENGTH, type Route } from '../shared/route.ts'
 import { beijingDay, type Difficulty, type Slot } from './host/journal.ts'
 import { ToyRuntime } from './host/runtime.ts'
 import { issue, issueText, type Board } from './host/toy.ts'
@@ -13,6 +13,9 @@ import { Input } from './play/input.ts'
 import { adjust, issueWithPack, items, preset, type Item } from './play/gear.ts'
 import { courseFor, modes, preserveAuto, recordMilestones, standardSetup, Trek, type Mode } from './play/game.ts'
 import { Soundscape } from './play/sound.ts'
+import { Album, picture } from './play/album.ts'
+import { FieldLog } from './play/dispatch.ts'
+import { photos, viewfinder } from './ui/album.ts'
 import type { Quality, View, World } from './scene/world.ts'
 import { btn, escape, icon, num } from './ui/icons.ts'
 import * as panels from './ui/panels.ts'
@@ -20,7 +23,7 @@ import type { Panel } from './ui/panels.ts'
 import { home, gear, outcome } from './ui/lobby.ts'
 import { flight, hud, mapOverlay, renderHud } from './ui/hud.ts'
 
-type Page='home'|'gear'|'air'|'play'|'map'|'result'|'loading'
+type Page='home'|'gear'|'air'|'play'|'map'|'photo'|'result'|'loading'
 const main=document.querySelector<HTMLElement>('#stage')!
 const modal=document.querySelector<HTMLElement>('#panel')!
 const toast=document.querySelector<HTMLElement>('#notice')!
@@ -32,7 +35,11 @@ const server=import.meta.env.DEV?'ws://127.0.0.1:8787/expedition':
 const prefs=panels.loadOptions()
 const setup=standardSetup()
 const sound=new Soundscape()
-const host=new ToyRuntime(()=>saveLocal())
+const album=new Album()
+const fieldLog=new FieldLog()
+let selectedPhoto:number|null=null, snapping=false
+const inToy=window.top!==window||/(^|\.)(bilibilitoy|bilibili)\.com$/i.test(location.hostname)
+const host=new ToyRuntime(()=>saveLocal(),!inToy)
 const journal=host.journal
 const radio=new Radio(server,network)
 const stack:Panel[]=[]
@@ -55,6 +62,11 @@ const steps:number[]=[]
 const view:View={camera:prefs.camera,orbit:0,zoom:1,elapsed:0,time:0,dt:0,controls:rest(),
   yaw:0,pitch:0,quality:prefs.quality,reduced:prefs.reduced,others:[]}
 const input=new Input(command,(dx,dy)=>{
+  if(page==='photo'){
+    view.yaw-=dx*.0035
+    view.pitch=Math.max(-1.45,Math.min(1.45,view.pitch-dy*.0035))
+    return
+  }
   view.orbit+=dx*.009
   if(page==='map')view.zoom=Math.min(1.55,Math.max(.55,view.zoom+dy*.0024))
 })
@@ -76,7 +88,7 @@ function applyPrefs(){
 }
 function updateMode(){
   const active=page==='play'&&stack.length===0&&!offline
-  const canLook=active||((page==='map'||page==='gear')&&!stack.length)
+  const canLook=active||((page==='map'||page==='gear'||page==='photo')&&!stack.length)
   input.setMode(active,canLook)
   if(!active&&run?.online)radio.input(rest(),performance.now()+300)
   main.inert=stack.length>0
@@ -95,6 +107,7 @@ function render(){
   if(page==='air')markup=flight()
   if(page==='play'&&run)markup=hud(run.online)
   if(page==='map'&&run)markup=mapOverlay(run)
+  if(page==='photo'&&run)markup=viewfinder(run)
   if(page==='result'&&run)markup=outcome(run,finishedMessage,!!host.container)
   main.innerHTML=markup
   const list=main.querySelector('.catalog')
@@ -103,11 +116,13 @@ function render(){
   updateMode()
 }
 function open(name:Panel,replace=false){
+  if(toast.classList.contains('active'))message('')
   if(replace)stack.pop()
   if(current()!==name)stack.push(name)
   renderModal()
 }
 function clearModals(){
+  album.clearUrls()
   stack.length=0
   modal.innerHTML=''
   boardLoad++
@@ -119,7 +134,7 @@ function back(){
     if(current()==='confirm'||current()==='warning')pendingStart=undefined
     stack.pop()
     renderModal()
-  }else if(page==='map'){page='play';view.camera=stableCamera;render()}
+  }else if(page==='map'||page==='photo'){page='play';view.camera=stableCamera;render()}
   else if(page==='play'){open('pause');saveLocal(true)}
   else if(page==='air')skipIntro()
   else if(page==='gear'&&fullModel){fullModel=false;render()}
@@ -201,6 +216,7 @@ function enter(t:Trek){
     preserveAuto(journal,t)
     if(!t.autosave)message('有离线存档待合并，本局请使用手动存档。',5200)
     run=t
+    fieldLog.reset(t)
     world!.prepare(t.course,t.color)
     phaseTime=view.time=0
     input.setPace(false);input.center()
@@ -209,6 +225,7 @@ function enter(t:Trek){
     view.elapsed=0
     view.controls=rest()
     view.others=t.online?radio.latest?.members.filter(m=>m.id!==radio.id)??[]:[]
+    view.slot=t.online?radio.me?.slot:undefined
     page=intro?'air':'play'
     sound.lobby(false)
     if(intro)sound.approach()
@@ -228,7 +245,7 @@ function skipIntro(){
   render()
 }
 function saveLocal(sync=false) {
-  if(!run?.saveable||!run.autosave||!['play','map'].includes(page))return
+  if(!run?.saveable||!run.autosave||!['play','map','photo'].includes(page))return
   try{
     if(!run.remember(journal)){message('离线进度待处理，请改用手动存档。',4600);return}
     lastLocal=run.body.time
@@ -354,7 +371,7 @@ function action(a:Action) {
     if(a!=='sample'&&a!=='turn'&&a!=='thaw'&&a!=='camp'){
       queued=a
       clearModals()
-      message('当前动作完成后使用')
+      message('当前动作完成后使用',Math.max(350,(b.heldUntil-b.time)*1000))
     }else message('动作进行中')
     return
   }
@@ -376,6 +393,7 @@ function action(a:Action) {
 }
 function renderModal(){
   const id=current()
+  album.clearUrls()
   let html=''
   if(!id){clearModals();return}
   switch(id){
@@ -394,6 +412,9 @@ function renderModal(){
     case 'watch':if(run)html=panels.vitals(run);break
     case 'flow':if(run)html=panels.oxygen(run);break
     case 'journal':case 'guide':html=panels.guide(page==='play'?run:undefined,journal);break
+    case 'album':html=panels.panel('远征相册','<div id="photos"><p>正在读取本机相册…</p></div>','gallery');break
+    case 'log':if(run)html=fieldLog.markup(run);break
+    case 'remove-shot':html=panels.panel('删除此照片','<p>照片仅保存在本机，删除后无法恢复。</p>'+btn('confirm-delete','确认删除',undefined,'primary wide'));break
     case 'online':html=panels.onlinePanel(Boolean(server),setup.route,teamRecovery);break
     case 'room':case 'team':html=panels.teamPanel(radio);break
     case 'join':html=panels.panel('加入队伍',`<form id="join-form"><label for="room-code">六位房间号</label><input id="room-code" inputmode="text" maxlength="6" minlength="6" required autocomplete="off" placeholder="输入房间号"><button class="primary wide" type="submit">加入队伍</button></form>`);break
@@ -401,6 +422,7 @@ function renderModal(){
     case 'camp':html=panels.panel('就地扎营',`<p>消耗 1 份炉头燃气，恢复体温和体力。扎营期间不能移动，冰梯和峰顶附近无法扎营。</p><p>剩余燃气　${run?.body.stock.fuel??0} 份</p>${btn('use:camp','搭起帐篷','tent','primary wide')}`);break
   }
   modal.innerHTML=html
+  if(id==='album')void photos(album,document.getElementById('photos')!,selectedPhoto)
   updateMode()
   if(id==='join')document.getElementById('room-code')?.focus()
 }
@@ -443,13 +465,32 @@ function selectMode(m:Mode){
 function command(raw:string){
   const [cmd,arg]=raw.split(':')
   if(['pause','help','settings','journal','watch','camp','saves','flow','bag','guide','team','route','drills','safety','join'].includes(cmd)&&!arg){
-    if(cmd==='pause')saveLocal(true)
     if(current()===cmd)back()
     else open(cmd as Panel)
+    if(cmd==='pause')saveLocal(true)
     return
   }
   switch(cmd) {
     case 'home':toHome();return
+    case 'photo':if(page==='play'&&run){
+      saveLocal()
+      clearModals()
+      document.body.classList.remove('clean')
+      view.controls=rest()
+      page='photo';render()
+    }return
+    case 'photo-center':view.yaw=view.pitch=0;return
+    case 'capture':void photograph();return
+    case 'log':open('log');return
+    case 'album':selectedPhoto=null;open('album');return
+    case 'print':selectedPhoto=Number(arg);open('album');return
+    case 'remove-shot':selectedPhoto=Number(arg);open('remove-shot');return
+    case 'confirm-delete':
+      if(selectedPhoto!==null)void album.remove(selectedPhoto).then(()=>{
+        selectedPhoto=null
+        if(current()==='remove-shot')back()
+      }).catch(()=>message('无法删除此照片'))
+      return
     case 'back':back();return
     case 'accept': {
       const next=pendingStart
@@ -595,7 +636,7 @@ function tick(now:number){
   const dt=clampTime(elapsed/1000)
   const inPlay=page==='play'
   const moving=inPlay&&!current()
-  const animating=(moving||page==='air'||page==='gear'||page==='map'||Boolean(run.online&&inPlay))
+  const animating=(moving||page==='air'||page==='gear'||page==='map'||page==='photo'||Boolean(run.online&&inPlay))
   if(!animating&&now-lastRender<190)return
   view.dt=dt
   if(animating){view.time+=dt;phaseTime+=dt}
@@ -632,7 +673,11 @@ function tick(now:number){
     view.pitch=angles.pitch;view.yaw=angles.yaw
     if(now-lastHud>90){
       lastHud=now
+      fieldLog.update(run)
       renderHud(run,view,input)
+      const dispatch=fieldLog.message(run)
+      const line=document.getElementById('dispatch')
+      if(line&&line.textContent!==dispatch)line.textContent=dispatch
       if(!run.warning&&p.time<hintUntil){
         const cue=document.getElementById('cue')
         if(cue&&!cue.textContent)cue.textContent=run.mode==='practice'?run.destination.name+' · 沿路旗前进':
@@ -654,11 +699,25 @@ function clampTime(dt:number){return Math.min(.12,Math.max(0,dt))}
 applyPrefs()
 render()
 performance.mark('snowline:menu')
-host.start(window.top !== window || /(^|\.)(bilibilitoy|bilibili)\.com$/i.test(location.hostname))
+host.start(inToy)
 requestAnimationFrame(tick)
 if(import.meta.env.DEV){
   Object.assign(window,{snowlineStats:()=>({
     page,dialog:current(),time:run?.body.time,progress:run?.body.s,outcome:run?.body.outcome,
     renderer:world?.stats,intervals:steps.slice(),online:radio.connection,controls:view.controls,
   })})
+}
+async function photograph(){
+  if(!run||!world||page!=='photo'||snapping)return
+  snapping=true
+  try{
+    const t=run
+    world.draw(t.body,view)
+    const photo={taken:Date.now(),route:t.course.route,place:t.region,
+      altitude:altitude(t.course,t.body.s),elapsed:t.body.time,jpeg:await picture(canvas)}
+    const status=await album.save(photo)
+    message(status==='full'?'相册已满，需先删除不需要的照片':status==='saved'?'照片已保存在本机相册':'此设备仅支持临时相册')
+    if(status!=='full')document.querySelector('.shutter')?.animate([{opacity:.2},{opacity:1}],{duration:330})
+  }catch{message('拍摄失败，请稍后再试')}
+  finally{snapping=false}
 }

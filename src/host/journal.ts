@@ -63,6 +63,7 @@ function validRun(run: Checkpoint): boolean {
   if (![p.gear, p.worn, p.flow, p.caches, p.samples].every(n => Number.isInteger(n) && inRange(n, 0, ALL_GEAR))) return false
   if (p.flow > 4 || (p.worn & p.gear) !== p.worn || p.time < 0 || p.samples > 15 || p.caches !== 0) return false
   if (p.summit && (!p.returning || p.top !== SUMMIT)) return false
+  if (p.shelterUntil !== undefined && (!inRange(p.shelterUntil,p.time,p.time+5.001) || p.shelterUntil!==p.heldUntil)) return false
   for (const key of Object.keys(template.stock) as (keyof Climber['stock'])[]) {
     if (!Number.isInteger(p.stock[key]) || !inRange(p.stock[key], 0, 99)) return false
   }
@@ -121,12 +122,13 @@ export class Journal {
   persistent = false
   status: SyncResult = 'local'
 
-  constructor(local?: Local) {
+  constructor(local?: Local, localOnly=false) {
+    if(localOnly)this.owner='standalone'
     try {
       this.disk = local ?? globalThis.localStorage
       if (!this.disk) return
       const last = this.disk.getItem(ownerKey)
-      if (last && ownerPattern.test(last)) this.lastOwner = last
+      if (!localOnly && last && ownerPattern.test(last)) this.lastOwner = last
       this.readLocal()
       this.persistent = true
     } catch { this.persistent = false }
@@ -150,8 +152,10 @@ export class Journal {
   }
   private readLocal() {
     if (!this.disk) return
+    const allowGuest=this.owner==='standalone' && !this.disk.getItem(ownerKey)
     for (const field of fields) {
-      const row = parse(field, this.disk.getItem(this.key(field)))
+      const stored=this.disk.getItem(this.key(field))
+      const row = parse(field, stored??(allowGuest?this.disk.getItem(this.queueKey('',field)):null))
       if (row) this.rows.set(field, row)
     }
   }

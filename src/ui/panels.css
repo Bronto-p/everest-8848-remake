@@ -53,3 +53,19 @@ meter{flex:1;height:11px;accent-color:#a1dccb;min-width:40px}
 .safety-graphic b{font:650 clamp(18px,5vw,27px) var(--number)}
 @media(max-width:500px){.sheet>header h2{font-size:19px}.sheet-body{padding:11px var(--pad) 16px}.sheet .tabs button,.sheet .tabs .choice{padding:5px 7px;font-size:13px}.sheet .pref .tabs{flex:0 1 79%}.pref b{font-size:13px}.medals div{flex-direction:column}.safety-graphic{gap:7px}.sheet .option{padding:11px 10px}}
 @media(max-height:530px){.sheet>header{padding-block:3px}.sheet-body{padding-block:10px 12px}.sheet h3{margin:9px 0}.sheet p{font-size:13px;margin:7px 0}.sheet .primary.wide{margin-top:8px}.safety-graphic{display:none}.sheet .option{padding:9px 11px}.control-grid button{flex-direction:row;min-height:43px}.control-grid{gap:6px;margin-block:8px}}
+.sheet.gallery{width:min(690px,100%)}
+.contact-sheet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:9px 0}
+.contact-sheet button{display:block;white-space:normal;padding:0;overflow:hidden;text-align:left;background:#0b172590}
+.contact-sheet img{width:100%;aspect-ratio:1.45;object-fit:cover}
+.contact-sheet small{padding:6px 10px 10px}.print{width:100%;max-height:58vh;object-fit:contain}
+.no-images{display:grid;justify-items:center;text-align:center;padding:30px 10px}
+.no-images svg{color:var(--accent)}
+.stations{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;list-style:none;gap:4px;margin:0;padding:0}
+.stations li{text-align:center;padding:8px 0;border:1px solid var(--rule);border-radius:6px;color:#9da8b8;font-size:12px}
+.stations .collected{background:#a6f1c515;color:#90f0cf;border-color:#97f0da53}
+.logbook{padding-left:14px;margin:15px 0 0 5px;border-left:1px solid var(--rule);list-style:none}
+.logbook li{padding:2px 0 13px;position:relative;margin-bottom:10px;border-bottom:1px solid var(--rule)}
+.logbook li:before{content:"";position:absolute;left:-18px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.logbook li span{font:600 14px var(--number);color:#abbbce;margin-right:18px}
+.logbook li b{color:var(--accent);font-size:13px}
+.logbook li p{margin:6px 0 0}

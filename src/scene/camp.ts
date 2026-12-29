@@ -144,7 +144,7 @@ export function signBoard(text: string, sub: string) {
   const sign=new Mesh(new PlaneGeometry(1.62,.52),new MeshBasicMaterial({map:texture}))
   const reverse=new Mesh(sign.geometry,sign.material)
   reverse.rotation.y=Math.PI
-  reverse.position.z=-.014
+  reverse.position.z=-.29
   sign.add(reverse)
   return sign
 }
