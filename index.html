@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+    <meta name="theme-color" content="#101c2a">
+    <meta name="description" content="雪线之上，攀登珠峰。管理补给、挑战冰川，与队友安全返营。">
+    <title>雪线之上 · 珠峰远征</title>
+    <link rel="icon" type="image/svg+xml" href="./summit.svg">
+    <link rel="preload" href="./art/cover.webp" as="image" fetchpriority="high">
+    <script src="//s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js" async></script>
+    <style>html,body{margin:0;height:100%;background:#101c2a}#cover{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;object-position:65% 50%}</style>
+  </head>
+  <body>
+    <img id="cover" src="./art/cover.webp" alt="" fetchpriority="high" draggable="false">
+    <canvas id="world" hidden aria-label="珠峰远征三维场景"></canvas>
+    <main id="stage" aria-label="雪线之上"></main>
+    <aside id="panel"></aside>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <noscript>请开启 JavaScript 体验雪线之上。</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

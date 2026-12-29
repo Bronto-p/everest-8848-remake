@@ -1,0 +1,55 @@
+
+:root{
+  color-scheme:dark;
+  --ink:#0b1828;--sheet:#101f30;--muted:#a3b3c4;--paper:#f7f5ee;--rule:#e8f3ff28;--accent:#ffab55;--fire:#ff913c;
+  --number:"DIN Alternate","DIN Condensed","Bahnschrift","Arial Narrow",sans-serif;
+  --type:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
+  --top:var(--safe-top,env(safe-area-inset-top,0px));--right:var(--safe-right,env(safe-area-inset-right,0px));
+  --bottom:var(--safe-bottom,env(safe-area-inset-bottom,0px));--left:var(--safe-left,env(safe-area-inset-left,0px));
+  --gap:clamp(14px,min(4vw,5.5vh),52px);
+  --serif:"Songti SC",STSong,"Noto Serif CJK SC",serif;
+  font-family:var(--type);font-size:15px;color:var(--paper);font-synthesis:weight;
+  -webkit-text-size-adjust:100%;font-variant-numeric:tabular-nums;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{overflow:hidden;overscroll-behavior:none;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+[hidden]{display:none!important}
+body{position:fixed;inset:0}
+img,svg{display:block;user-select:none;pointer-events:none;-webkit-user-drag:none}
+svg{flex:none}
+#stage,#panel{position:fixed;inset:var(--top) var(--right) var(--bottom) var(--left);pointer-events:none;isolation:isolate}
+#stage{z-index:2}
+#panel{z-index:8}
+#stage>* ,#panel>*{pointer-events:auto}
+#world{position:fixed;display:block;top:0;left:0;width:100%;height:100%;outline:none;touch-action:none}
+h1,h2,h3,p{margin:0}
+h2{font-size:24px;line-height:1.25;letter-spacing:.035em}h3{font-size:18px;line-height:1.42}
+b,strong{font-weight:650}em{font-style:normal}small{font-size:12px}
+button,input{font:inherit;outline-offset:3px}
+button{appearance:none;display:inline-flex;align-items:center;justify-content:center;position:relative;gap:8px;min-width:0;min-height:44px;border:0;border-radius:9px;padding:8px 13px;line-height:1.2;background:transparent;color:inherit;cursor:pointer;white-space:nowrap;font-weight:600;touch-action:manipulation;transition:background-color .16s,transform .1s,color .16s,box-shadow .16s}
+button:disabled{opacity:.44;cursor:default}
+button:focus-visible,summary:focus-visible{outline:2px solid #ffd49d}
+button:active:not(:disabled),button.is-held{transform:scale(.97)}
+button svg{flex:none}
+.square{width:44px;min-width:44px;min-height:44px;padding:0}
+.primary,.secondary{border-radius:9px;min-height:52px;padding:10px 20px;font-size:16px;letter-spacing:.02em}
+.primary{background:linear-gradient(112deg,#ffb364,#ff8d3a);box-shadow:inset 0 1px #ffe2be94,0 4px 16px #0002;color:#211b1a;font-weight:760}
+.secondary{border:1px solid #ffffff56;background:linear-gradient(120deg,#213144d9,#2c3949a1);box-shadow:inset 0 1px #ffffff13}
+.primary.wide,.secondary.wide,.wide{width:100%;margin-top:12px}
+.quiet{color:var(--muted);font-size:14px}
+.tabs{display:flex;gap:4px;align-items:center;justify-content:space-between}
+.choice{color:#b4c3d1;min-height:42px;line-height:1.22}
+.choice.selected{color:var(--accent);background:#ffab551a}
+.choice.selected:after{content:"";position:absolute;left:20%;right:20%;bottom:0;height:2px;border-radius:2px;background:currentColor}
+#notice{pointer-events:none;position:fixed;left:50%;bottom:calc(var(--bottom) + clamp(12px,6vh,48px));max-width:min(88vw,560px);transform:translate(-50%,15px);opacity:0;background:#0a1828ee;color:white;box-shadow:0 8px 29px #06102435;padding:12px 20px;line-height:1.5;font-weight:600;text-align:center;font-size:14px;z-index:15;border:1px solid #e7f1ff38;border-radius:12px;transition:opacity .19s,transform .22s;width:max-content}
+#notice.active{opacity:1;transform:translate(-50%,0)}
+@media(hover:hover){
+  button:hover:not(:disabled){background-color:#f1f5ff1c}
+  .primary:hover:not(:disabled){background:linear-gradient(110deg,#ffc37c,#ff9d44);box-shadow:0 5px 24px #fa8b3433}
+  .secondary:hover:not(:disabled){border-color:#fff9;background:#384c63bf}
+  .quiet:hover{color:white}
+}
+@keyframes arrive{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes dissolve{from{opacity:0}to{opacity:1}}
+.reduce *,.reduce *:before,.reduce *:after{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

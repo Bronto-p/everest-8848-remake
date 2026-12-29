@@ -45,3 +45,34 @@ for (const file of ['README.md', ...readdirSync('docs').filter(p => p.endsWith('
     assert.ok(existsSync(resolve(dirname(file), decodeURIComponent(link.split('#')[0]))), file + ' -> ' + link)
   }
 }
+
+const captures = JSON.parse(read('docs/compare/m4-metrics.json'))
+assert.deepEqual(captures.views.map(v => v.viewport.join('x')).sort(), [...sizes].sort())
+for (const view of captures.views) {
+  const [w,h] = view.viewport
+  const controls = view.buttons
+  const name = view.viewport.join('x')
+  let sum = 0, withStick = 0
+  for (const [i, [label,x,y,width,height]] of controls.entries()) {
+    assert.ok(width >= 40 && height >= 40, name + ' ' + label)
+    assert.ok(x>=0 && y>=0 && x+width<=w+1 && y+height<=h+1, name + ' ' + label)
+    withStick += width*height
+    if (label !== 'stick') sum += width*height
+    for (const other of controls.slice(i+1)) {
+      const [,xx,yy,ww,hh] = other
+      const dx = Math.min(x+width,xx+ww)-Math.max(x,xx)
+      const dy = Math.min(y+height,yy+hh)-Math.max(y,yy)
+      assert.ok(dx < 2 || dy < 2, name + ' ' + label + '/' + other[0])
+    }
+  }
+  assert.equal(+(100*sum/w/h).toFixed(1),view.coverageOnlyButtons)
+  assert.ok(Math.abs(100*withStick/w/h-view.coverage) < .1)
+  assert.ok(statSync('docs/compare/m4-camp-'+name+'.jpg').size>10000)
+}
+const timing = JSON.parse(read('docs/compare/m4-frame-intervals.json'))
+for (const run of timing.runs) {
+  assert.equal(run.samples, run.raw.length)
+  const ms = run.raw.reduce((a,b) => a+b, 0)
+  assert.equal(+(1000*run.raw.length/ms).toFixed(2), run.fps)
+  assert.equal(run.over33, run.raw.filter(x=>x>33.34).length)
+}

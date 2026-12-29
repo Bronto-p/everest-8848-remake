@@ -1,0 +1,423 @@
+{
+  "scope": "T3 desktop Chromium, CSS pixels, reference method excludes joystick. Active game buttons before context-specific prompts.",
+  "views": [
+    {
+      "buttons": [
+        [
+          "map",
+          24,
+          24,
+          168,
+          65
+        ],
+        [
+          "watch",
+          539,
+          24,
+          203,
+          48
+        ],
+        [
+          "view",
+          1163,
+          25,
+          46,
+          46
+        ],
+        [
+          "pause",
+          1209,
+          25,
+          46,
+          46
+        ],
+        [
+          "flow",
+          323,
+          643,
+          106,
+          52
+        ],
+        [
+          "bag",
+          429,
+          643,
+          52,
+          52
+        ],
+        [
+          "camp",
+          481,
+          643,
+          52,
+          52
+        ],
+        [
+          "pace",
+          533,
+          643,
+          52,
+          52
+        ],
+        [
+          "center",
+          585,
+          643,
+          52,
+          52
+        ],
+        [
+          "help",
+          637,
+          643,
+          52,
+          52
+        ],
+        [
+          "crouch",
+          700,
+          642,
+          117,
+          54
+        ],
+        [
+          "rope",
+          825,
+          642,
+          133,
+          54
+        ]
+      ],
+      "coverage": 6.2,
+      "outside": [],
+      "pair": [],
+      "small": [],
+      "viewport": [
+        1280,
+        720
+      ],
+      "coverageOnlyButtons": 6.2
+    },
+    {
+      "buttons": [
+        [
+          "map",
+          10,
+          10,
+          159,
+          56
+        ],
+        [
+          "watch",
+          196,
+          10,
+          70,
+          56
+        ],
+        [
+          "view",
+          295,
+          12,
+          42,
+          42
+        ],
+        [
+          "pause",
+          337,
+          12,
+          42,
+          42
+        ],
+        [
+          "stick",
+          10,
+          737,
+          98,
+          98
+        ],
+        [
+          "walk",
+          21,
+          686,
+          76,
+          43
+        ],
+        [
+          "flow",
+          134,
+          786,
+          81,
+          46
+        ],
+        [
+          "bag",
+          215,
+          786,
+          41,
+          46
+        ],
+        [
+          "crouch",
+          289,
+          720,
+          91,
+          53
+        ],
+        [
+          "rope",
+          289,
+          781,
+          91,
+          53
+        ]
+      ],
+      "coverage": 13.5,
+      "outside": [],
+      "pair": [],
+      "small": [],
+      "viewport": [
+        390,
+        844
+      ],
+      "coverageOnlyButtons": 10.6
+    },
+    {
+      "buttons": [
+        [
+          "map",
+          8,
+          8,
+          159,
+          56
+        ],
+        [
+          "watch",
+          196,
+          8,
+          70,
+          56
+        ],
+        [
+          "view",
+          297,
+          10,
+          42,
+          42
+        ],
+        [
+          "pause",
+          339,
+          10,
+          42,
+          42
+        ],
+        [
+          "stick",
+          8,
+          328,
+          84,
+          84
+        ],
+        [
+          "walk",
+          11,
+          283,
+          78,
+          40
+        ],
+        [
+          "flow",
+          134,
+          364,
+          81,
+          46
+        ],
+        [
+          "bag",
+          215,
+          364,
+          41,
+          46
+        ],
+        [
+          "crouch",
+          302,
+          317,
+          80,
+          45
+        ],
+        [
+          "rope",
+          302,
+          367,
+          80,
+          45
+        ]
+      ],
+      "coverage": 24,
+      "outside": [],
+      "pair": [],
+      "small": [],
+      "viewport": [
+        390,
+        420
+      ],
+      "coverageOnlyButtons": 19.7
+    },
+    {
+      "buttons": [
+        [
+          "map",
+          12,
+          12,
+          126,
+          50
+        ],
+        [
+          "watch",
+          353,
+          12,
+          139,
+          44
+        ],
+        [
+          "view",
+          745,
+          13,
+          43,
+          43
+        ],
+        [
+          "pause",
+          788,
+          13,
+          43,
+          43
+        ],
+        [
+          "stick",
+          12,
+          276,
+          102,
+          102
+        ],
+        [
+          "walk",
+          122,
+          320,
+          46,
+          58
+        ],
+        [
+          "flow",
+          325,
+          330,
+          94,
+          47
+        ],
+        [
+          "bag",
+          418,
+          331,
+          46,
+          46
+        ],
+        [
+          "pace",
+          464,
+          331,
+          46,
+          46
+        ],
+        [
+          "crouch",
+          667,
+          332,
+          79,
+          46
+        ],
+        [
+          "rope",
+          752,
+          332,
+          80,
+          46
+        ]
+      ],
+      "coverage": 13.7,
+      "outside": [],
+      "pair": [],
+      "small": [],
+      "viewport": [
+        844,
+        390
+      ],
+      "coverageOnlyButtons": 10.6
+    }
+  ],
+  "touch": [
+    {
+      "crouch": false,
+      "fast": false,
+      "forward": 0,
+      "progress": 621.6003,
+      "rope": false,
+      "side": 0
+    },
+    {
+      "crouch": false,
+      "fast": false,
+      "forward": 0.976466233070925,
+      "progress": 622.1944101784277,
+      "rope": true,
+      "side": 0.21567034027023316
+    },
+    {
+      "crouch": false,
+      "fast": false,
+      "forward": 0,
+      "progress": 622.1944101784277,
+      "rope": true,
+      "side": 0
+    },
+    {
+      "crouch": false,
+      "fast": false,
+      "forward": 0,
+      "progress": 622.1944101784277,
+      "rope": false,
+      "side": 0
+    },
+    {
+      "crouch": false,
+      "fast": false,
+      "forward": 0,
+      "progress": 622.1944101784277,
+      "rope": false,
+      "side": 0
+    }
+  ],
+  "blur": {
+    "before": {
+      "pause": null,
+      "phase": "play",
+      "progress": 690.4633381784387,
+      "time": 197.06030000003292,
+      "walk": 1
+    },
+    "later": {
+      "pause": "pause",
+      "phase": "play",
+      "progress": 690.4633381784387,
+      "time": 197.06030000003292,
+      "walk": 0
+    },
+    "out": {
+      "pause": "pause",
+      "phase": "play",
+      "progress": 690.4633381784387,
+      "time": 197.06030000003292,
+      "walk": 0
+    }
+  }
+}

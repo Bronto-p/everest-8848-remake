@@ -13,13 +13,19 @@
     "test": "node --test tests/*.test.ts",
     "check": "node scripts/check-evidence.mjs && npm run typecheck && npm test",
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
-    "package:toy": "node scripts/package.ts"
+    "package:toy": "node scripts/package.ts",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "release": "npm run check && npm run build && npm run package:toy",
+    "relief": "node scripts/mountain.ts"
   },
   "dependencies": {
+    "three": "0.188.0",
     "ws": "8.23.4"
   },
   "devDependencies": {
     "@types/node": "22.20.8",
+    "@types/three": "0.188.0",
     "@types/ws": "8.18.2",
     "fflate": "0.8.4",
     "typescript": "6.0.3",

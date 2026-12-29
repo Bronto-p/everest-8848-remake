@@ -1,0 +1,59 @@
+{
+  "client": "T3 Chromium 152, macOS, M3 Pro. Built ZIP extracted to a local server under a two-segment path, DPR 2. All values in ms. No Bilibili host.",
+  "first": {
+    "JS": 2,
+    "cover": 22,
+    "dcl": 50,
+    "fcp": 584,
+    "load": 435,
+    "menu": 49,
+    "sdk": true,
+    "title": 53
+  },
+  "reload": [
+    {
+      "JS": 2,
+      "cover": 13,
+      "dcl": 24,
+      "fcp": 100,
+      "load": 27,
+      "menu": 24,
+      "sdk": true,
+      "title": 24
+    },
+    {
+      "JS": 2,
+      "cover": 6,
+      "dcl": 13,
+      "fcp": 104,
+      "load": 19,
+      "menu": 13,
+      "sdk": true,
+      "title": 13
+    },
+    {
+      "JS": 2,
+      "cover": 4,
+      "dcl": 9,
+      "fcp": 84,
+      "load": 12,
+      "menu": 9,
+      "sdk": true,
+      "title": 9
+    }
+  ],
+  "drill": [
+    [
+      "snowline:menu",
+      10
+    ],
+    [
+      "snowline:prepare",
+      22564
+    ],
+    [
+      "snowline:scene",
+      22922
+    ]
+  ]
+}

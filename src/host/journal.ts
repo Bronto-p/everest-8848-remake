@@ -134,6 +134,7 @@ export class Journal {
 
   connect(api: Toy) { this.api = api; this.tryAfter = 0 }
   get awaitingIdentity() { return !this.owner && Boolean(this.lastOwner || this.api) }
+  hasPending(slot:Slot) { return !!this.staged.get(this.owner)?.get(slot)?.data }
   private localRow(field: Field) { return this.rows.get(field) ?? this.staged.get(this.owner)?.get(field) }
   stamp(field: Field) { return this.localRow(field)?.t ?? 0 }
   load(slot: Slot) { return structuredClone(this.localRow(slot)?.data as Checkpoint | null | undefined) ?? null }
