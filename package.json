@@ -1,0 +1,26 @@
+{
+  "name": "everest-8848-remake",
+  "version": "0.1.0",
+  "description": "雪线之上 · 珠峰远征",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "server": "node server/main.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "check": "node scripts/check-evidence.mjs && npm run typecheck && npm test",
+    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort"
+  },
+  "dependencies": {
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/ws": "8.18.2",
+    "typescript": "6.0.3",
+    "vite": "8.4.6"
+  }
+}
