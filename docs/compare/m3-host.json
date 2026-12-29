@@ -1,0 +1,23 @@
+{
+  "source": "T3 Chromium, local Vite ES modules, simulated SDK delivered after start. No Bilibili backend.",
+  "actions": [
+    "pageshow after asynchronous SDK",
+    "save manual slot locally then sync",
+    "request landscape and await event",
+    "submit 1330 to simulated board 2 and read",
+    "close and unsubscribe"
+  ],
+  "observations": {
+    "bytes": 573,
+    "changes": 1,
+    "first": "420px",
+    "newWidth": "844px",
+    "ranked": 1330,
+    "rotated": true,
+    "safe": "22px",
+    "started": "local",
+    "sync": "synced",
+    "unsub": true
+  },
+  "consoleErrors": 0
+}

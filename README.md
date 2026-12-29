@@ -11,3 +11,5 @@
 - [对照记录](docs/compare.md)
 
 [联机服务、本地双端测试和部署说明](server/README.md)
+
+[Toy 接入与存档策略](docs/toy.md)
