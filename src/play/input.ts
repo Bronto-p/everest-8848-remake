@@ -25,6 +25,8 @@ export class Input {
   private pointerLock = false
   private auto=false
   private pressed = new Set<string>()
+  /** Walking keys still under a finger, tracked through menus so closing one does not strand the climber. */
+  private legs = new Set<string>()
   private onCommand:(cmd:string)=>void
   private changeView:(dx:number,dy:number)=>void
   private tilt?:{alpha:number;beta:number}
@@ -41,7 +43,7 @@ export class Input {
     for(const event of ['pointercancel','pointerup','lostpointercapture'] as const){
       window.addEventListener(event,this.up)
     }
-    window.addEventListener('blur',()=>this.clear())
+    window.addEventListener('blur',()=>{this.legs.clear();this.clear()})
     window.addEventListener('contextmenu',e=>{if(this.active)e.preventDefault()})
     window.addEventListener('touchmove',e=>{
       if(this.active&&e.cancelable)e.preventDefault()
@@ -61,8 +63,10 @@ export class Input {
     })
   }
   setMode(active:boolean,look=active){
-    if(!active||!this.active)this.clear()
+    const resumed=active&&!this.active
+    if(!active||resumed)this.clear()
     this.active=active
+    if(resumed)for(const code of this.legs)this.keys.add(code)
     this.canLook=look
   }
   center(){this.yaw=this.pitch=0;this.tilt=undefined}
@@ -86,8 +90,9 @@ export class Input {
   }
   private onKey=(e:KeyboardEvent)=>{
     const code=e.code
-    if(e.type==='keyup'){this.keys.delete(code);this.pressed.delete(code);return}
+    if(e.type==='keyup'){this.keys.delete(code);this.pressed.delete(code);this.legs.delete(code);if(e.key==='Meta')this.legs.clear();return}
     if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.metaKey||e.altKey||e.ctrlKey)return
+    if(['forward','reverse'].includes(held[code]))this.legs.add(code)
     if(code==='Escape'){
       if(!e.repeat&&!this.pointerLock)this.onCommand('back')
       return
