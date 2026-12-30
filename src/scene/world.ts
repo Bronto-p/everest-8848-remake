@@ -1,6 +1,6 @@
 import {
-  ACESFilmicToneMapping, Box3, Color, CylinderGeometry, DirectionalLight, FogExp2, Group, HemisphereLight, Material, Mesh, MeshBasicMaterial,
-  Object3D, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Points, Scene, SphereGeometry, Texture, Vector3,
+  ACESFilmicToneMapping, Box3, Color, CylinderGeometry, DirectionalLight, Euler, FogExp2, Group, HemisphereLight, Material, Mesh, MeshBasicMaterial,
+  Object3D, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Points, Quaternion, Scene, SphereGeometry, Texture, Vector3,
   WebGLRenderer, type BufferGeometry, type WebGLRenderTarget,
 } from 'three'
 import { CAMPS, clamp, conditions, LENGTH, RESCUE_TIME, tentLane, type Course } from '../../shared/route.ts'
@@ -16,7 +16,7 @@ import { debris, tracks, visibility } from './debris.ts'
 import { nextAnchor, Trail } from './trail.ts'
 import { ClimberRig } from './climber.ts'
 import { Hands } from './hands.ts'
-import { Aircraft } from './rescue.ts'
+import { Arrival } from './arrival.ts'
 import { Model, paint } from './model.ts'
 import { Weather } from './weather.ts'
 import { bivouac, closeDoor } from './shelter.ts'
@@ -77,7 +77,7 @@ class RouteScene {
   sky:Mesh
   air=atmosphere()
   weather=new Weather()
-  helicopter=new Aircraft()
+  arrival:Arrival
   skyOnly=new Scene()
   constructor(assets:Landscape,models:Models,course:Course) {
     const ground=this.ground=new Ground(assets.map,course.route)
@@ -88,8 +88,9 @@ class RouteScene {
     this.rocks=debris(ground,models,assets.rock,assets.ice)
     this.trail=new Trail(ground,course,paint(),models)
     this.map=threeDRoute(ground)
+    this.arrival=new Arrival(ground,models,this.air)
     this.root.add(this.sky,terrain,this.camp,this.rocks,this.trail.root,this.map.map,
-      tracks(ground),this.weather.root,this.helicopter.root)
+      tracks(ground),this.weather.root,this.arrival.root)
     for (const obj of terrain.children)
       if(obj instanceof Mesh&&obj.geometry.boundingBox)this.patches.push({m:obj,bounds:obj.geometry.boundingBox})
   }
@@ -147,6 +148,8 @@ export class World {
   private mapFrom=new Vector3()
   private mapped=false
   private door=0
+  private gust=0
+  private begin={position:new Vector3(),quaternion:new Quaternion()}
   private frameCount=0
 
   static async create(canvas:HTMLCanvasElement,progress?:(part:number)=>void){
@@ -228,7 +231,7 @@ export class World {
       this.lastWidth=w;this.lastHeight=h;this.lastScale=scale
       this.updateShadow=true
     }
-    const fov=view==='air'?50:view==='fit'?38:view==='map'?46:this.camera.aspect<.75?76:64
+    const fov=view==='air'?(this.camera.aspect<1?68:46):view==='fit'?38:view==='map'?46:this.camera.aspect<.75?76:64
     if(this.camera.fov!==fov)this.camera.fov=fov
     // The map leaves room for its caption along the bottom edge.
     if(view==='map')this.camera.setViewOffset(w,h,0,h*.055,w,h)
@@ -261,7 +264,7 @@ export class World {
     air.clock.value=v.time
     this.camera.getWorldDirection(air.head.value)
     air.lamp.value=hot(p,'light')&&(v.camera==='eyes'||v.camera==='follow')?1:0
-    air.cloudsBelow.value=v.camera==='map'||this.lastScale<.8?0:smooth(640,850,this.camera.position.y)
+    air.cloudsBelow.value=v.camera==='map'||this.lastScale<.8?0:smooth(640,850,this.camera.position.y)*(v.camera==='air'?1.9:1)
     this.fog.density=air.haze.value*2.2
     this.fog.color.setRGB(.46,.50,.60).lerp(new Color().setRGB(.36,.42,.50),storm)
     const q=ground.q(p.s), open=v.camera==='map'||v.camera==='air'?1:Math.max(.16,ground.exposure(ground.axis(q)+p.x,q,air.sun.value))
@@ -276,7 +279,7 @@ export class World {
       this.scene.environment=this.env.texture
       this.envStorm=storm
     }
-    const point=ground.position(p.s)
+    const point=v.camera==='air'?this.route.arrival.focus:ground.position(p.s)
     this.sun.position.copy(air.sun.value).multiplyScalar(54).add(point)
     this.sun.target.position.copy(point)
     const shadows=v.quality!=='economy' && v.camera!=='map' && this.lastScale>.82
@@ -390,11 +393,11 @@ export class World {
     }
   }
   private special(p:Climber,v:View) {
-    const {ground:g,helicopter:heli,map} = this.route
+    const {ground:g,arrival,map} = this.route
     const camera=this.camera
     map.map.visible=v.camera==='map'
     if(v.camera!=='map')this.mapped=false
-    heli.root.visible=v.camera==='air'
+    arrival.root.visible=v.camera==='air'
     if(v.camera==='fit'){
       const focus=g.position(2.4)
       this.own.root.position.copy(focus)
@@ -416,24 +419,11 @@ export class World {
       camera.lookAt(this.mapAim)
       map.here.position.copy(g.position(p.s,p.x,26))
     } else if (v.camera==='air') {
-      const t=clamp(v.elapsed/5.9,0,1)
-      const q=136+74*t
-      const x=g.axis(0)-102+t*182
-      const pos=heli.root.position.set(x,156-31*t+2*Math.sin(t*3.4),-q)
-      heli.root.rotation.y=-1.19
-      heli.fly(v.elapsed)
-      if(v.elapsed<5.9){
-        const distance=Math.max(1,1.11/camera.aspect)
-        this.aim.copy(pos).add(this.mouse.set(-.8,-.9,1.05))
-        camera.position.copy(pos).add(this.mouse.set(9-13*t,2.35-3.2*t,16.6+2.1*Math.cos(t*5)).multiplyScalar(distance))
-        camera.lookAt(this.aim)
-        camera.rotateZ(.045*Math.sin(t*Math.PI*2))
-      } else {
-        const landing=smooth(5.9,8.8,v.elapsed)
-        heli.root.visible=false
-        camera.position.copy(g.position(0,0,1.69)).add(this.mouse.set(-1.9,11,11).multiplyScalar(1-landing))
-        camera.lookAt(g.position(20,0,2.92))
-      }
+      // The film ends exactly where play begins: the climber's own eyes at the trailhead.
+      const {position,quaternion}=this.begin
+      position.copy(g.position(p.s,p.x,cameraHeights.eyes))
+      quaternion.setFromEuler(new Euler(clamp(v.pitch+this.incline*.86+.068,-1.34,1.34),this.heading+v.yaw,0,'YXZ'))
+      this.gust=arrival.play(v.elapsed,v.dt,v.time,camera,this.own,this.begin).gust-1
       this.initial=true
     }
   }
@@ -444,7 +434,7 @@ export class World {
     const {camp,trail,rocks}=this.route
     camp.visible=p.s<138||v.camera==='fit'||v.camera==='air'
     camp.userData.crew.visible=v.others.length===0&&p.s<60&&v.camera!=='fit'
-    if(camp.visible)camp.userData.wind(v.time,.6+.5*conditions(this.course,p.s,p.time).squall)
+    if(camp.visible)camp.userData.wind(v.time,.6+.5*conditions(this.course,p.s,p.time).squall+(v.camera==='air'?this.gust:0))
     visibility(rocks,p.s,v.quality==='economy'?105:220)
     trail.update(p,v.time,.7)
     this.player(p,v)
@@ -491,7 +481,7 @@ export class World {
       const near=v.camera==='eyes'||v.camera==='follow'
       this.totals=this.post.render(this.renderer,this.scene,this.camera,{clock:v.time%60,storm:this.route.air.storm.value,
         cold:near?clamp((36.2-p.temperature)/3.2,0,1):0,pulse:near?clamp((32-p.health)/32,0,1)*(.75+.25*Math.sin(v.time*5)):0,
-        ao:v.camera!=='map'&&this.lastScale>=.9,blur:!!v.blur&&(near||v.camera==='air')&&this.lastScale>=.9})
+        ao:v.camera!=='map'&&this.lastScale>=.9,blur:!!v.blur&&(near||v.camera==='air')&&this.lastScale>=.9,keep:v.camera==='air'?this.route.arrival.keep:0})
     }
   }
 

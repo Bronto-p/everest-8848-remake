@@ -77,6 +77,28 @@ export class ClimberRig {
   ropeExit(point: Vector3) {
     this.arms[1].hand.getWorldPosition(point)
   }
+  /** Strapped into a seat, hands on the controls. The root is the seat pan. */
+  sit(look = 0, nod = 0) {
+    this.pack.visible = false
+    this.seated(look, nod, 1.40, -.40)
+  }
+  private seated(look: number, nod: number, thigh: number, shinBend: number) {
+    this.hips.position.set(0, 0, 0); this.hips.rotation.set(0, 0, 0)
+    this.coat.rotation.set(.10, 0, 0); this.hood.rotation.set(-.12 + nod, look, 0)
+    this.arms.forEach(({ sleeve, fore, hand, tool }) => { tool.visible = false; sleeve.rotation.set(.42 + nod, 0, .12); fore.rotation.set(.95, 0, -.16); hand.rotation.set(-.2, 0, 0) })
+    this.legs.forEach(({ upper, shin }) => { upper.rotation.set(thigh, 0, .10); shin.rotation.x = shinBend })
+  }
+  /** From perched on a door sill (0) to standing (1); tucked draws the legs up inside. The root is the seat at 0 and the feet at 1. */
+  rise(w: number, tucked: number, look: number, stand: Pose) {
+    const joints: Object3D[] = [this.hips, this.coat, this.hood, ...this.arms.flatMap(a => [a.sleeve, a.fore, a.hand]), ...this.legs.flatMap(l => [l.upper, l.shin])]
+    this.seated(look, 0, 1.45 + .12 * tucked, -1.30 + 1.12 * tucked)
+    this.coat.rotation.x = -.34 + .30 * tucked
+    const from = joints.map(j => j.quaternion.clone()), low = this.hips.position.clone()
+    this.pose(stand)
+    joints.forEach((j, i) => j.quaternion.slerpQuaternions(from[i], j.quaternion.clone(), w))
+    this.hips.position.lerpVectors(low, this.hips.position.clone(), w)
+    this.arms.forEach(a => { a.tool.visible = w > .5 })
+  }
   pose({ phase, stride, lean, incline, low, rope, time }: Pose) {
     const roll = Math.sin(phase) * stride
     const lift = Math.abs(Math.sin(phase)) * stride

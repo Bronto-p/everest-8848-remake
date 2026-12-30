@@ -145,5 +145,5 @@ export function renderHud(run:Trek,view:View,input:Input,lesson=-1){
 
 export function flight(){
   return `<section class="flight"><header><div><b>登山队员</b><i>/</i><span id="shot-label">绒布冰川</span></div>${btn('skip','跳过过场','right','secondary')}</header>
-    <div class="subtitle-line"><small>${icon('radio',15)} 飞行员</small><p id="pilot"></p></div><div class="film-dip"></div></section>`
+    <div class="subtitle-line quiet"><small>${icon('radio',15)} <span id="pilot-name"></span></small><p id="pilot"></p></div><div class="film-dip"></div></section>`
 }

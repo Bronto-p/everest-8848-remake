@@ -80,13 +80,13 @@ function surfaceShader(air: Air, textures: Landscape) {
           float wisp=texture2D(cloud,uv*8.8+vec2(.12,.0006*p.y)).r;
           float field=.68*broad+.21*cotton+.11*wisp;
           float height=smoothstep(328.,436.,p.y)*(1.-smoothstep(420.,608.,p.y));
-          float alpha=smoothstep(.29,.72,field*height+.048*storm)*.65;
+          float alpha=smoothstep(.29,.72,field*height+.048*storm+.30*height*max(0.,cloudsBelow-1.))*.65;
           float shine=smoothstep(368.,534.,p.y);
           vec3 tint=mix(vec3(.20,.29,.46),mix(vec3(.86,.84,.82),vec3(1.,.66,.46),warmth),shine);
           vapor+=tint*transmission*alpha*(.8+.31*field);
           transmission*=1.-alpha;
         }
-        return mix(rgb,rgb*transmission+vapor*lightLevel,cloudsBelow);
+        return mix(rgb,rgb*transmission+vapor*lightLevel,min(1.,cloudsBelow));
       }
       float lum(vec3 c){ return dot(c,vec3(.3,.55,.15)); }
       // Surface height read from the material itself gives every pebble and wind crust a lit side.

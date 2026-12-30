@@ -66,4 +66,11 @@ export const waypoints: Record<'north' | 'south' | 'free', readonly Stop[]> = {
     ['风积营地', .665, '补给点。'], ['岩脊营地', .83, '最后一处能避风的地方。'], ['破碎岩带', .91, '绕着走，不要直上。'], ['珠穆朗玛峰', 1, '8848.86 米。'],
   ],
 }
-export const pilot = ['山脊上有风，抓好扶手。', '左边就是绒布冰川，一直通到北坳。', '看到营地的灯了，准备落地。'] as const
+/** Spoken over the opening film, by the second. */
+export const radioCall = (south: boolean) => [
+  { at: .6, who: '机长', words: '云海上面那座就是珠峰，今天看得很清楚。' },
+  { at: 5.3, who: '大本营', words: '雪线救援，地面有浮雪，风从左侧来。' },
+  { at: 9.1, who: '机长', words: south ? '看到冰瀑下面的帐篷了，准备落地。' : '看到绒布的帐篷了，准备落地。' },
+  { at: 13.8, who: '机长', words: '旋翼没停，低头出舱，往机头方向走。' },
+  { at: 17.8, who: '扎西', words: '欢迎到大本营。先看一眼山，再跟我走。' },
+]

@@ -3,7 +3,7 @@ import {
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
-export const kits = ['rocks', 'ice', 'camp', 'glove', 'sleeve', 'tools', 'climber'] as const
+export const kits = ['rocks', 'ice', 'camp', 'glove', 'sleeve', 'tools', 'climber', 'helicopter'] as const
 export type Kit = (typeof kits)[number]
 export type Part = { geometry: BufferGeometry; material: MeshStandardMaterial }
 export type Models = Record<Kit, Record<string, Part>>
