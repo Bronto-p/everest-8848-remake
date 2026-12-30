@@ -22,7 +22,7 @@ export interface RecordEntry {
   date: string
   top: number
 }
-const fields = [...SLOTS, 'best1', 'best2', 'best3', 'best4', 'best5', 'daily', 'medals'] as const
+const fields = [...SLOTS, 'best1', 'best2', 'best3', 'best4', 'best5', 'daily', 'medals', 'relics'] as const
 export type Field = (typeof fields)[number]
 type Payload = Checkpoint | RecordEntry | number | null
 interface Row { v: 1; t: number; data: Payload }
@@ -59,9 +59,9 @@ function validRun(run: Checkpoint): boolean {
     if (typeof v !== typeof template[key]) return false
     if (typeof v === 'number' && !inRange(v, -100, 1000000)) return false
   }
-  if (![p.stamina, p.energy, p.hydration, p.health, p.spo2, p.oxygen].every(n => inRange(n, 0, 100))) return false
+  if (![p.stamina, p.lamp, p.energy, p.hydration, p.health, p.spo2, p.oxygen].every(n => inRange(n, 0, 100))) return false
   if (![p.gear, p.worn, p.flow, p.caches, p.samples].every(n => Number.isInteger(n) && inRange(n, 0, ALL_GEAR))) return false
-  if (p.flow > 4 || (p.worn & p.gear) !== p.worn || p.time < 0 || p.samples > 15 || p.caches !== 0) return false
+  if (p.flow > 4 || (p.worn & p.gear) !== p.worn || p.time < 0 || p.samples > 31 || !inRange(p.archives,0,511) || !inRange(p.camps,0,31) || !Number.isInteger(p.archives) || !Number.isInteger(p.camps) || !inRange(p.focus,0,100) || p.caches !== 0) return false
   if (p.summit && (!p.returning || p.top !== SUMMIT)) return false
   if (p.shelterUntil !== undefined && (!inRange(p.shelterUntil,p.time,p.time+5.001) || p.shelterUntil!==p.heldUntil)) return false
   for (const key of Object.keys(template.stock) as (keyof Climber['stock'])[]) {
@@ -74,7 +74,7 @@ function validRun(run: Checkpoint): boolean {
 function valid(field: Field, data: Payload) {
   if (data === null) return true
   if (isSlot(field)) return validRun(data as Checkpoint)
-  if (field === 'medals') return Number.isSafeInteger(data) && inRange(data, 0, 65535)
+  if (field === 'medals' || field === 'relics') return Number.isSafeInteger(data) && inRange(data, 0, 65535)
   const entry = data as RecordEntry
   return typeof entry === 'object' && Number.isInteger(entry.board) && inRange(entry.board, 1, 5)
     && (field === 'daily' ? entry.board === 3 && !!entry.date : field === 'best' + entry.board)
@@ -96,7 +96,7 @@ function encode(field: Field, row: Row) {
 }
 function winner(field: Field, a: Row | undefined, b: Row): Row {
   if (!a) return b
-  if (field === 'medals' && typeof a.data === 'number' && typeof b.data === 'number') {
+  if ((field === 'medals' || field === 'relics') && typeof a.data === 'number' && typeof b.data === 'number') {
     return { v: 1, t: Math.max(a.t, b.t), data: a.data | b.data }
   }
   if (field.startsWith('best') && a.data && b.data) {
@@ -143,6 +143,8 @@ export class Journal {
   best(board: Board) { return this.rows.get(('best' + board) as Field)?.data as RecordEntry | undefined }
   today() { return this.rows.get('daily')?.data as RecordEntry | undefined }
   get medals() { return (this.rows.get('medals')?.data as number | undefined) ?? 0 }
+
+  get relics() { return (this.rows.get('relics')?.data as number | undefined) ?? 0 }
 
   private queueKey(owner: string, field: Field) {
     return prefix + (owner ? 'pending_' + owner : 'guest') + '_' + field
@@ -269,6 +271,11 @@ export class Journal {
   unlock(bit: number) {
     if (!Number.isInteger(bit) || !inRange(bit, 0, 15)) throw new HostError('invalid')
     if (!(this.medals & (1 << bit))) this.save('medals', this.medals | (1 << bit))
+  }
+  /** Archive finds persist across runs. */
+  collect(mask: number) {
+    if (!Number.isInteger(mask) || !inRange(mask, 0, 511)) throw new HostError('invalid')
+    if (mask & ~this.relics) this.save('relics', this.relics | mask)
   }
 
   sync(): Promise<SyncResult> {

@@ -1,36 +1,46 @@
-import { btn, icon, mmss, round } from './icons.ts'
+import { btn, icon, mmss, round, type SymbolName } from './icons.ts'
 import { actionsText, noticeText, type Trek } from '../play/game.ts'
-import { RESCUE_TIME, altitude, conditions, lengthOf } from '../../shared/route.ts'
+import type { Action } from '../../shared/trek.ts'
+import { RESCUE_TIME, altitude, conditions, countBits, lengthOf } from '../../shared/route.ts'
 import type { View } from '../scene/world.ts'
 import type { Input } from '../play/input.ts'
 
+const gauges=[['health','健康'],['stamina','体力'],['hydration','水分'],['energy','饱食'],['focus','清醒']] as const
+export const lessons=[
+  ['仰望北壁','拖动画面，看一看前方的山。'],['迈出第一步','推动摇杆或按 W，沿路旗走八米。'],
+  ['照顾身体','点一下身体读数，打开腕表。'],['打开氧气','把流量调到 1 L。高处要随时留意血氧。'],
+] as const
 export function hud(online:boolean){
   return `<section class="hud" aria-label="远征操作">
     <div class="look" data-look aria-label="拖动环顾"></div>
     <div class="hud-top">
-      <button class="hud-route glass" data-cmd="map" aria-label="路线与地图">
-        <span class="marker">${icon('ridge',23)}</span>
-        <span class="alt-read"><b id="alt">5200</b><em> m</em><small id="next"></small></span>
-        <i class="progress"><i id="progress"></i></i>
-      </button>
+      <div class="corner">
+        <button class="hud-route glass" data-cmd="map" aria-label="路线与地图">
+          <span class="place">${icon('ridge',18)}<b id="region"></b><i id="heading"></i></span>
+          <span class="alt-read"><b id="alt">5200</b><em> m</em><small id="clock"></small></span>
+          <span class="sky" id="conditions"></span>
+          <span class="next">${icon('flag',14)}<b id="next"></b><em id="away"></em></span>
+          <i class="progress"><i id="progress"></i></i>
+        </button>
+        <div id="lesson" class="lesson glass" hidden></div>
+        <div id="team-mates"></div>
+      </div>
       <button class="glass vitals" data-cmd="watch" aria-label="身体数据与腕表">
-        <span>${icon('heart',17)}<b id="spo2"></b><em>SpO₂</em></span>
-        <span class="temp">${icon('heat',17)}<b id="temp"></b></span>
-        <span class="stamina"><i id="stamina"></i></span>
+        <span class="signs"><span>${icon('heart',16)}<em>SpO₂</em><b id="spo2"></b></span><span>${icon('heat',16)}<b id="temp"></b><em id="feel" class="wide-only"></em></span><span class="wide-only">${icon('bolt',16)}<b id="pulse"></b></span></span>
+        <span class="bars">${gauges.map(([id,name])=>`<span><em>${name}</em><b id="n-${id}"></b><i><i id="g-${id}"></i></i></span>`).join('')}</span>
       </button>
-      <div class="glass hud-tools">
-        ${online?round('team','队伍','group'):''}
-        ${round('view','切换视角 V','camera')}
-        ${round('pause','暂停 Esc','pause')}
+      <div class="corner right">
+        <div class="tank glass" role="group" aria-label="供氧">
+          <span>${icon('oxygen',17)}<em>当前瓶</em><b id="bottle"></b><small id="spare"></small></span>
+          <span class="flow-keys">${[0,1,2,3,4].map(n=>`<button type="button" data-cmd="flow:${n}" data-flow="${n}" aria-label="${n?'每分钟 '+n+' 升':'关闭供氧'}">${n?n+'L':'关'}</button>`).join('')}</span>
+        </div>
+        <div class="glass hud-tools">
+          ${online?round('team','队伍','group'):''}${round('view','切换视角 V','camera')}${round('pause','暂停 Esc','pause')}
+        </div>
+        <button class="relay glass" id="relay" data-cmd="guide" aria-label="信号接力"></button>
       </div>
     </div>
-    <div class="hud-detail">
-      <div id="conditions" class="weather"></div>
-      <div id="team-mates"></div>
-    </div>
-    <div id="cue" class="cue" aria-live="polite"></div>
-    <button class="dispatch" id="dispatch" data-cmd="log" aria-label="打开电台日志"></button>
-    <div class="context-action" id="context"></div>
+    <div class="lower"><div id="dispatch" class="dispatch" aria-live="polite"></div><div id="cue" class="cue" aria-live="polite"></div><div class="context-action" id="context"></div></div>
     <div class="controls">
       <div class="touch-pad">
         <div class="stick" data-hold="stick">
@@ -40,17 +50,13 @@ export function hud(online:boolean){
       </div>
       <div class="hud-belt glass">
         <button class="air-btn" data-cmd="flow" aria-label="调节供氧">
-          ${icon('oxygen',20)}<span><small>O₂ <b id="bottle"></b></small><strong id="flow"></strong></span>
+          ${icon('oxygen',20)}<span><small>O₂ <b id="bottle2"></b></small><strong id="flow"></strong></span>
         </button>
-        ${round('bag','随身补给 B','pack')}
-        ${round('camp','扎营 T','tent','camp-hotkey')}
-        ${round('pace','快行 P','bolt','fast-hotkey')}
-        ${round('center','回正视角 R','focus','center-hotkey')}
-        ${round('help','操作帮助','help','help-key')}
+        ${round('bag','随身补给 B','pack')}${round('camp','扎营 T','tent','camp-hotkey')}${round('pace','快行 P','bolt','fast-hotkey')}
       </div>
       <div class="essential">
-        <button class="low hold" data-hold="crouch" aria-label="蹲伏">${icon('low',22)}<span>蹲伏 <kbd>C</kbd></span></button>
-        <button class="tether hold" data-hold="rope" aria-label="抓绳">${icon('rope',23)}<span>抓绳 <kbd>空格</kbd></span></button>
+        <button class="low hold" data-hold="crouch" aria-label="低姿抗风">${icon('low',22)}<span>低姿 <kbd>C</kbd></span></button>
+        <button class="tether hold" data-hold="rope" aria-label="抓绳">${icon('rope',23)}<span>按住抓绳 <kbd>空格</kbd></span></button>
       </div>
     </div>
     ${btn('hide','', 'eye','reveal','aria-label="显示界面"')}
@@ -68,23 +74,43 @@ function bar(id:string,progress:number){
   if(el)el.style.transform='scaleX('+Math.max(0,Math.min(1,progress))+')'
 }
 
-export function renderHud(run:Trek,view:View,input:Input){
+export function renderHud(run:Trek,view:View,input:Input,lesson=-1){
   const p=run.body,c=run.course,goal=run.destination
   const shelter=Boolean(p.shelterUntil&&p.time<p.shelterUntil)
   document.querySelector('.hud')?.classList.toggle('resting',shelter)
-  const alt=altitude(c,p.s)
-  setText('alt',alt>8848.85?'8848.86':String(Math.floor(alt)))
-  setText('next',goal.name+' · '+Math.round(Math.abs(goal.at-p.s))+' m')
+  const alt=altitude(c,p.s), weather=conditions(c,p.s,p.time)
+  setText('region',run.region)
+  setText('heading',p.returning?'下撤':'攀升')
+  setText('alt',alt>8848.85?'8848.86':alt.toFixed(0))
+  setText('next',goal.name);setText('away',Math.round(Math.abs(goal.at-p.s))+' m')
   setText('spo2',Math.round(p.spo2)+'%',p.spo2<75)
   setText('temp',p.temperature.toFixed(1)+'°',p.temperature<35)
-  setText('bottle',Math.round(p.oxygen)+'%',p.oxygen<12)
+  setText('feel','体感 '+Math.round(weather.temp-weather.wind*.18)+'°')
+  setText('pulse',String(Math.round(72+(94-p.spo2)*1.3+(100-p.stamina)*.35+(view.controls.forward?14:0))))
+  for(const [id] of gauges){const v=p[id];setText('n-'+id,String(Math.round(v)),v<20);bar('g-'+id,v/100);byId('g-'+id)?.classList.toggle('low-level',v<20)}
+  for(const id of ['bottle','bottle2'])setText(id,Math.round(p.oxygen)+'%',p.oxygen<12)
+  setText('spare','备用 '+p.stock.air)
   setText('flow',p.frozen?'冻结':p.flow?p.flow+' L/min':'已关闭',p.frozen)
-  bar('stamina',p.stamina/100)
+  document.querySelectorAll<HTMLElement>('[data-flow]').forEach(k=>k.classList.toggle('active',Number(k.dataset.flow)===p.flow))
   bar('progress',p.returning?1-p.s/lengthOf(c):p.s/lengthOf(c))
-  const weather=conditions(c,p.s,p.time)
   const seconds=c.mission==='recovery'?Math.max(0,RESCUE_TIME-p.time):p.time
-  const label=c.mission==='recovery'?'撤离剩余':run.region
-  setText('conditions',label+'  '+mmss(seconds)+'　'+Math.round(weather.temp)+'°C　'+Math.round(weather.wind)+' km/h',c.mission==='recovery'&&seconds<20)
+  setText('clock',mmss(seconds),c.mission==='recovery'&&seconds<20)
+  const name=c.fog?'白雾':weather.squall>.45?'暴风雪':weather.squall>.12?'阵雪':weather.wind>45?'高空风':'日照金山'
+  setText('conditions',name+'　'+Math.round(weather.temp)+'°C　'+Math.round(weather.wind)+' km/h')
+  const relay=run.relay, slot=byId('relay')
+  if(slot){
+    const show=c.mission==='climb'&&run.mode!=='practice'
+    slot.hidden=!show
+    if(show){const html=icon('signal',16)+`<span>信号接力 <b>${countBits(p.samples)}/5</b></span>${relay?`<em>${relay.name} ${relay.away} m</em>`:''}`;if(slot.dataset.v!==html){slot.dataset.v=html;slot.innerHTML=html}}
+  }
+  const card=byId('lesson')
+  if(card){
+    card.hidden=lesson<0||lesson>=lessons.length
+    if(!card.hidden&&card.dataset.n!==String(lesson)){
+      card.dataset.n=String(lesson)
+      card.innerHTML=`<div><em>${lesson+1}/4</em><b>${lessons[lesson][0]}</b>${btn('skip-lesson','跳过')}</div><p>${lessons[lesson][1]}</p>`
+    }
+  }
   const warning=run.warning
   const latest=p.time-p.noticeAt<3.25?noticeText[p.notice]:''
   const message=warning||latest||''
@@ -93,7 +119,7 @@ export function renderHud(run:Trek,view:View,input:Input){
   const context=byId('context')!
   if(context.dataset.action!==(a??'')){
     context.dataset.action=a??''
-    context.innerHTML=a?btn('interact',a==='sample'&&c.mission==='recovery'?'取回记录仪':actionsText[a],a==='turn'?'rotate':'signal','primary action'): ''
+    context.innerHTML=a?btn('interact',a==='sample'&&c.mission==='recovery'?'取回记录仪':actionsText[a],({turn:'rotate',archive:'journal',restock:'pack',thaw:'heat',swap:'oxygen'} as Partial<Record<Action,SymbolName>>)[a]??'signal','primary action'): ''
   }
   const toggle=byId('walk')
   toggle?.classList.toggle('active',input.walking)
@@ -116,12 +142,6 @@ export function renderHud(run:Trek,view:View,input:Input){
 }
 
 export function flight(){
-  return `<section class="flight"><div><small>珠峰气象考察队</small><h2 id="shot-label">飞越绒布冰川</h2></div>${btn('skip','跳过','right','secondary')}<div class="film-dip"></div></section>`
-}
-export function mapOverlay(run:Trek){
-  return `<section class="map" data-look>
-    <header>${round('back','关闭地图','back')}<h3>路线全貌</h3></header>
-    <div class="map-legend">${icon('flag',18)} ${run.region}　${altitude(run.course,run.body.s).toFixed(0)} m</div>
-    <div class="map-controls">${round('zoom-in','放大','plus')}${round('zoom-out','缩小','minus')}${round('map-center','全程','focus')}</div>
-  </section>`
+  return `<section class="flight"><header><div><b>登山队员</b><i>/</i><span id="shot-label">绒布冰川</span></div>${btn('skip','跳过过场','right','secondary')}</header>
+    <div class="subtitle-line"><small>${icon('radio',15)} 飞行员</small><p id="pilot"></p></div><div class="film-dip"></div></section>`
 }

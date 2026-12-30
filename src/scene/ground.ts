@@ -1,8 +1,8 @@
 import { Vector3 } from 'three'
 import { BEHIND, CELL, GRID, WEST, curve, mix, noise, smooth } from './noise.ts'
-import { CROSSINGS, LENGTH, clamp, type Route } from '../../shared/route.ts'
+import { CAMPS, CROSSINGS, LENGTH, clamp, type Route } from '../../shared/route.ts'
 
-export const DEPTH = 960
+export const DEPTH = 1920
 const LINES: Record<Route, readonly number[]> = {
   north: [0, 6, -15, -52, -60, -95, -109, -75, -58, -102, -134, -105, -76, -24, -3, 21, 56],
   south: [164, 169, 166, 225, 190, 145, 142, 180, 210, 177, 146, 162, 104, 119, 94, 66, 56],
@@ -26,22 +26,30 @@ export class Ground {
   axis(q: number) {
     if(this.route!=='free') for(const t of CROSSINGS[this.route]){
       const d = q - t*DEPTH
-      if(Math.abs(d)<9.4) return mix(curve(LINES[this.route],t-9.4/DEPTH),curve(LINES[this.route],t+9.4/DEPTH),d/18.8+.5)
+      if(Math.abs(d)<9.4) return mix(2*curve(LINES[this.route],t-9.4/DEPTH),2*curve(LINES[this.route],t+9.4/DEPTH),d/18.8+.5)
     }
-    return curve(LINES[this.route], q / DEPTH)
+    return 2 * curve(LINES[this.route], q / DEPTH)
   }
-  grade(q: number) { return curve(heights[this.route], q / DEPTH) }
+  grade(q: number) {
+    // Each high camp sits on a bench cut into the slope.
+    let at = q
+    for (const camp of CAMPS[this.route]) {
+      const c = camp.at * DEPTH, d = q - c
+      if (Math.abs(d) < 34) at = c + d * mix(.2, 1, smooth(5, 34, Math.abs(d)))
+    }
+    return 2 * curve(heights[this.route], at / DEPTH)
+  }
   relief(x: number, q: number) {
     const u = clamp((x - WEST) / CELL, 0, GRID - 1.001)
     const v = clamp((q - BEHIND) / CELL, 0, GRID - 1.001)
     const xi = Math.floor(u), yi = Math.floor(v), w = u - xi
     const i = xi + GRID * yi, h = this.map
-    return mix(mix(h[i], h[i + 1], w), mix(h[i + GRID], h[i + GRID + 1], w), v - yi) / 32 - 512
+    return mix(mix(h[i], h[i + 1], w), mix(h[i + GRID], h[i + GRID + 1], w), v - yi) / 16 - 1024
   }
   gap(q: number) {
     for (const t of CROSSINGS[this.route]) {
       const d = Math.abs(q - t * DEPTH)
-      if (d < 9) return 1 - smooth(5.7, 8.3, d)
+      if (d < 9) return 1 - smooth(6.5, 7.6, d)
     }
     return 0
   }
@@ -58,28 +66,46 @@ export class Ground {
     }
     const d = Math.hypot(lateral, Math.max(0, -q - 23, q - DEPTH - 2))
     const raw = this.relief(x, q)
-    if (d >= 105) return raw
+    if (d >= 190) return raw
     const t = clamp(q / DEPTH, 0, 1)
     const lift = smooth(10, 76, q)
     const corridor = this.route === 'free' ? 29 : 6
     const peak = smooth(0.88, 1, t)
-    const broad = smooth(corridor, 86 - 38 * peak + 7 * noise(q / 30, 1), d)
+    const broad = smooth(corridor + 4, 165 - 70 * peak + 12 * noise(q / 40, 1), d)
     const close = smooth(1.4, corridor + 7, d)
     const swell = 0.24 * noise(x * 0.18, q * 0.22) + 0.08 * noise(x * 0.62, q * 0.52)
     const knolls = noise(x / 16, q / 20) * 3.4 + noise(x / 7.7, q / 10) * 1.15
     const roll = 0.48 * Math.sin(q / 5) + 0.19 * noise(q / 5, 4)
     let y = this.grade(q) + (0.1 + 0.9 * lift) * (roll + close * knolls * (1 - 0.75 * peak)) + swell * (0.28 + 0.72 * close)
     y += close * (0.4 + 0.7 * lift) * noise(q / 25, lateral / 22)
-    y -= peak * Math.max(0, Math.abs(lateral) - 2.1) * (lateral < 0 ? 0.79 : 0.54)
+    // A corniced crest: rounded shoulder on the sunny side, steeper drop to the west.
+    const off = Math.max(0, Math.abs(lateral) - 2.2), fall = off * off / (off + 5)
+    y -= peak * (fall * (lateral < 0 ? 1.02 : 0.74) - .5 * noise(q / 9, lateral / 7) * Math.min(1, off))
     if (q > DEPTH - 6) y -= Math.max(0, q - DEPTH - 1) * 1.1
     if (q < -6) y += (q + 6) * 0.12
     y = mix(y, raw, broad)
+    // Ribs and gullies: the slopes beside the trail are broken rock, never smooth domes.
+    const ribs = smooth(15, 44, d) * (1 - smooth(140, 190, d)) * smooth(.36, .56, t) * (1 - .8 * smooth(.93, 1, t))
+    if (ribs > 0) {
+      const warp = 9 * noise(q / 47, x / 53), a = 1 - Math.abs(noise((x + warp) / 31, q / 44)) * 2, b = 1 - Math.abs(noise((x - warp) / 13, q / 17 + 5)) * 2
+      y += ribs * (7.5 * a * a * Math.sign(a) + 2.6 * b)
+    }
     const gap = this.gap(q)
     if (gap > 0 && !bridge && this.route !== 'free') {
       const span = 1 - smooth(13, 33, d)
       y -= (9.2 + 3 * noise(x / 3, q / 2.8)) * gap * span
     }
     return y
+  }
+  /** How much direct sun reaches a point, marching the ridge line toward the sun. */
+  exposure(x: number, q: number, sun: Vector3) {
+    const flat = Math.hypot(sun.x, sun.z), y = this.terrain(x, q) + 1.2
+    let top = -1
+    for (const range of [14, 34, 70, 140, 260, 440, 800, 1400]) {
+      const u = x + sun.x / flat * range, v = q - sun.z / flat * range
+      top = Math.max(top, ((range < 90 ? this.terrain(u, v) : this.relief(u, v)) - y) / range)
+    }
+    return 1 - smooth(sun.y / flat - .07, sun.y / flat + .03, top)
   }
   position(s: number, lateral = 0, above = 0, bridge = true) {
     const q = this.q(s), x = this.axis(q) + lateral

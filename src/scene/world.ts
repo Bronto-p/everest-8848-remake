@@ -1,24 +1,27 @@
 import {
-  Box3, Color, CylinderGeometry, DirectionalLight, FogExp2, Group, HemisphereLight, Material, Mesh, MeshBasicMaterial,
-  Object3D, PerspectiveCamera, Points, Scene, ShadowMaterial, SphereGeometry, Vector3,
-  WebGLRenderer, type BufferGeometry, type Texture,
+  ACESFilmicToneMapping, Box3, Color, CylinderGeometry, DirectionalLight, FogExp2, Group, HemisphereLight, Material, Mesh, MeshBasicMaterial,
+  Object3D, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Points, Scene, SphereGeometry, Vector3,
+  WebGLRenderer, type BufferGeometry, type Texture, type WebGLRenderTarget,
 } from 'three'
-import { clamp, conditions, LENGTH, tentLane, type Course } from '../../shared/route.ts'
+import { CAMPS, clamp, conditions, LENGTH, tentLane, type Course } from '../../shared/route.ts'
 import { has, hot, type Action, type Climber, type Controls } from '../../shared/trek.ts'
 import type { Member } from '../../shared/wire.ts'
 import { Ground } from './ground.ts'
 import { atmosphere, skyDome } from './sky.ts'
 import { buildMountain, mountains, type Landscape } from './terrain.ts'
-import { baseCamp, tentModel } from './camp.ts'
+import { baseCamp, tent } from './camp.ts'
+import { disposeModels, loadModels, type Models } from './assets.ts'
+import { Post } from './post.ts'
 import { debris, tracks, visibility } from './debris.ts'
 import { nextAnchor, Trail } from './trail.ts'
 import { ClimberRig } from './climber.ts'
 import { Hands } from './hands.ts'
 import { Aircraft } from './rescue.ts'
-import { Model, paint, woven } from './model.ts'
+import { Model, paint } from './model.ts'
 import { Weather } from './weather.ts'
-import { bivouac } from './shelter.ts'
+import { bivouac, closeDoor } from './shelter.ts'
 import { mix, smooth } from './noise.ts'
+import type { TaskView } from '../ui/task.ts'
 
 export type CameraMode = 'eyes' | 'follow' | 'air' | 'map' | 'fit'
 export type Quality = 'auto' | 'economy' | 'balanced' | 'cinematic'
@@ -26,9 +29,12 @@ export type View = {
   camera: CameraMode; yaw: number; pitch: number; orbit: number; zoom: number; quality: Quality
   time: number; elapsed: number; dt: number; controls: Controls; others: Member[]
   reduced: boolean; slot?:number
+  /** Fraction of the route the map looks at. Unset shows the whole climb. */
+  focus?:number; satellite?:boolean; task?:TaskView
 }
 const cameraHeights = { eyes: 1.69, follow: 1.78 }
-function disposeTree(root: Object3D, keep: Set<Texture> = new Set()) {
+/** Baked models and their maps are shared between scenes, so only what a scene made for itself is freed. */
+function disposeTree(root: Object3D) {
   const geometry = new Set<BufferGeometry>(), mats = new Set<Material>()
   root.traverse(m => {
     if (m instanceof Mesh || m instanceof Points) {
@@ -37,10 +43,10 @@ function disposeTree(root: Object3D, keep: Set<Texture> = new Set()) {
       else mats.add(m.material)
     }
   })
-  geometry.forEach(g=>g.dispose())
+  geometry.forEach(g=>{if(!g.userData.shared)g.dispose()})
   mats.forEach(m=>{
     const tex=(m as Material & {map?:Texture}).map
-    if(tex&&!keep.has(tex))tex.dispose()
+    if(tex&&!tex.userData.shared)tex.dispose()
     m.dispose()
   })
   root.removeFromParent()
@@ -48,12 +54,12 @@ function disposeTree(root: Object3D, keep: Set<Texture> = new Set()) {
 
 function threeDRoute(g:Ground) {
   const k=new Model(),n=LENGTH[g.route]
-  const points=new Array(161).fill(0).map((_,i)=>g.position(n*i/160,0,5).toArray())
-  k.tube(points,2.5,'#ff7427',320,6)
-  for(let i=0;i<=4;i++) k.oval(g.position(n*i/4,0,6).toArray(),[7,7,7],'#ffcf58')
+  const points=new Array(241).fill(0).map((_,i)=>g.position(n*i/240,0,14).toArray())
+  k.tube(points,9,'#ff8a3c',320,8)
+  for(const t of [0,...CAMPS[g.route].map(c=>c.at),1]) k.oval(g.position(n*t,0,12).toArray(),[17,17,17],'#fff1d6')
   const line=k.mesh(new MeshBasicMaterial({vertexColors:true,depthTest:false,fog:false}))
   line.renderOrder=18
-  const here=new Mesh(new SphereGeometry(11,15,12),new MeshBasicMaterial({color:'#3eeaba',depthTest:false,fog:false}))
+  const here=new Mesh(new SphereGeometry(20,15,12),new MeshBasicMaterial({color:'#3eeaba',depthTest:false,fog:false}))
   here.renderOrder=19
   const map=new Group()
   map.add(line,here)
@@ -67,29 +73,25 @@ class RouteScene {
   rocks:Group
   trail:Trail
   map:ReturnType<typeof threeDRoute>
-  shades:{m:Mesh;bounds:Box3}[]=[]
+  patches:{m:Mesh;bounds:Box3}[]=[]
   sky:Mesh
   air=atmosphere()
   weather=new Weather()
   helicopter=new Aircraft()
-  constructor(assets:Landscape,course:Course) {
+  skyOnly=new Scene()
+  constructor(assets:Landscape,models:Models,course:Course) {
     const ground=this.ground=new Ground(assets.map,course.route)
     this.sky=skyDome(this.air)
     const terrain=buildMountain(ground,this.air,assets)
-    this.camp=baseCamp(ground,woven(assets.shell,.72))
-    this.rocks=debris(ground,assets)
-    this.trail=new Trail(ground,course,paint())
+    this.skyOnly.add(new Mesh(this.sky.geometry,this.sky.material))
+    this.camp=baseCamp(ground,models,paint())
+    this.rocks=debris(ground,models,assets.rock)
+    this.trail=new Trail(ground,course,paint(),models)
     this.map=threeDRoute(ground)
     this.root.add(this.sky,terrain,this.camp,this.rocks,this.trail.root,this.map.map,
       tracks(ground),this.weather.root,this.helicopter.root)
-    const shadow = new ShadowMaterial({color:'#0b203b',opacity:.63,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2})
-    for (const obj of terrain.children) {
-      if (!(obj instanceof Mesh))continue
-      const shade=new Mesh(obj.geometry,shadow)
-      shade.receiveShadow=true
-      this.root.add(shade)
-      this.shades.push({m:shade,bounds:obj.geometry.boundingBox})
-    }
+    for (const obj of terrain.children)
+      if(obj instanceof Mesh&&obj.geometry.boundingBox)this.patches.push({m:obj,bounds:obj.geometry.boundingBox})
   }
   dispose(){
     this.air.cloud.value.dispose()
@@ -100,11 +102,19 @@ class RouteScene {
 type Actor = { rig:ClimberRig; tent?:Mesh; s:number; x:number; phase:number }
 export class World {
   private renderer:WebGLRenderer
-  private camera=new PerspectiveCamera(62,1,.048,4500)
+  private camera=new PerspectiveCamera(62,1,.06,9800)
   private scene=new Scene()
   private fog=new FogExp2(0x9db8d7,.002)
-  private sun=new DirectionalLight('#ffd098',2.65)
-  private fill = new HemisphereLight(0xddecff,0xb0b0c5,1.82)
+  private sun=new DirectionalLight('#ffd098',5)
+  private fill = new HemisphereLight(0xa9c4e6,0x8d9bb5,.25)
+  private pmrem:PMREMGenerator
+  private env:WebGLRenderTarget|null=null
+  private envStorm=-1
+  private post:Post|null=null
+  private exposed=1
+  private sized=''
+  private totals={triangles:0,calls:0}
+  private models:Models
   private assets:Landscape
   private route!:RouteScene
   private course!:Course
@@ -133,19 +143,28 @@ export class World {
   private exitPoint=new Vector3()
   private vertical=new Vector3(0,1,0)
   private updateShadow=false
+  private mapAim=new Vector3()
+  private mapFrom=new Vector3()
+  private mapped=false
+  private door=0
   private frameCount=0
 
-  static async create(canvas:HTMLCanvasElement){
-    const data=await mountains()
-    return new World(canvas,data)
+  static async create(canvas:HTMLCanvasElement,progress?:(part:number)=>void){
+    const [data,models]=await Promise.all([mountains(),loadModels(progress)])
+    return new World(canvas,data,models)
   }
-  private constructor(canvas:HTMLCanvasElement, assets:Landscape){
+  private constructor(canvas:HTMLCanvasElement, assets:Landscape, models:Models){
     this.assets=assets
+    this.models=models
     this.shelter=bivouac(assets.shell)
     this.camera.add(this.shelter)
     this.renderer=new WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
     this.renderer.setClearColor(0x243b52)
+    this.renderer.toneMapping=ACESFilmicToneMapping
+    this.renderer.toneMappingExposure=.85
+    this.pmrem=new PMREMGenerator(this.renderer)
     this.renderer.shadowMap.enabled=true
+    this.renderer.shadowMap.type=PCFShadowMap
     this.renderer.shadowMap.autoUpdate=false
     this.scene.add(this.camera,this.sun,this.sun.target,this.fill)
     this.scene.add(this.tether)
@@ -160,7 +179,8 @@ export class World {
   prepare(course:Course, color:number) {
     if(!this.route||course.route!==this.course.route||course.mission!==this.course.mission||!!course.twoBridges!==!!this.course.twoBridges){
       this.route?.dispose()
-      this.route=new RouteScene(this.assets,course)
+      this.route=new RouteScene(this.assets,this.models,course)
+      this.envStorm=-1
       this.scene.add(this.route.root)
     }
     this.course=course
@@ -168,9 +188,9 @@ export class World {
       this.outfit=color
       if(this.own) disposeTree(this.own.root)
       if(this.hands) disposeTree(this.hands.root)
-      this.own=new ClimberRig(this.assets.shell,color)
+      this.own=new ClimberRig(this.models,color)
       this.scene.add(this.own.root)
-      this.hands=new Hands(this.assets.shell,color)
+      this.hands=new Hands(this.models,color)
       this.camera.add(this.hands.root)
     }
     this.hands.reset()
@@ -179,7 +199,12 @@ export class World {
     this.updateShadow=true
     this.budget=[]
   }
-  animate(action:Action,time:number){this.hands.animate(action,time)}
+  animate(action:Action,time:number,done=false){if(!done)this.hands.animate(action,time)}
+  /** Screen position of a point on the route, as fractions of the canvas. */
+  project(at:number,x:number){
+    const v=this.route.ground.position(LENGTH[this.route.ground.route]*at,x,14).project(this.camera)
+    return {x:v.x*.5+.5,y:.5-v.y*.5,visible:v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05}
+  }
   private layout(quality:Quality,view:CameraMode) {
     const {clientWidth:w,clientHeight:h}=this.renderer.domElement
     if(!w||!h)return
@@ -194,11 +219,14 @@ export class World {
     }
     const fov=view==='air'?50:view==='fit'?38:view==='map'?46:this.camera.aspect<.75?76:64
     if(this.camera.fov!==fov)this.camera.fov=fov
+    // The map leaves room for its caption along the bottom edge.
+    if(view==='map')this.camera.setViewOffset(w,h,0,h*.055,w,h)
+    else if(this.camera.view)this.camera.clearViewOffset()
     this.camera.updateProjectionMatrix()
   }
   get stats() {
-    return { scale:this.lastScale, triangles:this.renderer.info.render.triangles,
-      draws:this.renderer.info.render.calls, width:this.renderer.domElement.width, height:this.renderer.domElement.height }
+    return { scale:this.lastScale, triangles:this.totals.triangles,
+      draws:this.totals.calls, width:this.renderer.domElement.width, height:this.renderer.domElement.height }
   }
   measure(interval:number) {
     if(!(interval>0&&interval<.5))return
@@ -210,23 +238,33 @@ export class World {
     this.budget=[]
   }
   private lighting(p:Climber,v:View) {
-    const {air,ground,weather,shades}=this.route
+    const {air,ground,weather,patches}=this.route
     const c=conditions(this.course,p.s,p.time)
     const overcast=v.camera==='fit'||v.camera==='map'?0:c.squall*smooth(13,63,p.s)
     const day=.5+.5*Math.cos(p.time*.011)
     const storm=overcast*.91
     air.storm.value=storm
-    air.warmth.value=.32+day*.65
-    air.lightLevel.value=.895+.09*day-.075*storm
-    air.haze.value=v.camera==='map'?.00006:.00028+.0033*storm*storm
+    air.warmth.value=.30+day*.62
+    air.lightLevel.value=1-.18*storm
+    air.haze.value=v.camera==='map'?.00002:.00011+.0035*storm*storm
     air.clock.value=v.time
     this.camera.getWorldDirection(air.head.value)
     air.lamp.value=hot(p,'light')&&(v.camera==='eyes'||v.camera==='follow')?1:0
-    air.cloudsBelow.value=v.camera==='map'||this.lastScale<.8?0:smooth(310,425,this.camera.position.y)
-    this.fog.density=v.camera==='map'?.00076:.00135+storm*.0037
-    this.fog.color.set('#98b6d2').lerp(new Color('#8aa5c0'),storm)
-    this.sun.intensity=(2.81-.64*(1-day))*(1-.73*storm)
-    this.fill.intensity=1.61+.26*storm
+    air.cloudsBelow.value=v.camera==='map'||this.lastScale<.8?0:smooth(640,850,this.camera.position.y)
+    this.fog.density=air.haze.value*2.2
+    this.fog.color.setRGB(.46,.50,.60).lerp(new Color().setRGB(.36,.42,.50),storm)
+    const q=ground.q(p.s), open=v.camera==='map'||v.camera==='air'?1:Math.max(.16,ground.exposure(ground.axis(q)+p.x,q,air.sun.value))
+    this.exposed=this.initial||v.dt<=0?open:mix(this.exposed,open,1-Math.exp(-v.dt*1.6))
+    const warm=air.warmth.value
+    this.sun.color.setRGB(1,mix(.86,.60,warm),mix(.70,.33,warm))
+    this.sun.intensity=5.3*(1-.86*storm)*this.exposed
+    this.fill.intensity=.18+.25*storm
+    if(!this.env||Math.abs(storm-this.envStorm)>.16){
+      this.env?.dispose()
+      this.env=this.pmrem.fromScene(this.route.skyOnly,0,.1,9800)
+      this.scene.environment=this.env.texture
+      this.envStorm=storm
+    }
     const point=ground.position(p.s)
     this.sun.position.copy(air.sun.value).multiplyScalar(54).add(point)
     this.sun.target.position.copy(point)
@@ -235,9 +273,8 @@ export class World {
     this.renderer.shadowMap.needsUpdate=shadows&&(this.updateShadow||v.quality==='cinematic'||this.frameCount%3===0)
     this.updateShadow=false
     const lodScale=v.quality==='cinematic'?1.8:v.quality==='economy'?.63:1
-    for(const {m,bounds} of shades) {
+    for(const {m,bounds} of patches) {
       const distance=bounds.distanceToPoint(point)
-      m.visible=shadows&&distance<21
       const lod=v.camera==='map'?1:distance<54*lodScale?0:distance<245*lodScale?1:2
       const [start,count]=m.geometry.userData.ranges[lod]
       m.geometry.setDrawRange(start,count)
@@ -276,7 +313,7 @@ export class World {
       character.pose({phase:this.walk,stride:this.speed,lean:c.side,low:this.low,rope:this.rope,time:v.time,incline:this.incline})
     }
     this.hands.root.visible=person
-    if (person) this.hands.pose(this.camera.aspect,v.time,this.walk,v.reduced?0:this.speed,this.rope,has(body,'axe'))
+    if (person) this.hands.pose(this.camera.aspect,v.time,this.walk,v.reduced?0:this.speed,this.rope,has(body,'axe'),v.task)
     if(!(follow||person))return
     const yaw=this.heading+v.yaw
     const pitch=clamp(v.pitch+this.incline*.86+(follow?-.13:.068),-1.34,1.34)
@@ -310,7 +347,7 @@ export class World {
       const p=other.body
       let actor=this.actors.get(other.id)
       if(!actor) {
-        actor={rig:new ClimberRig(this.assets.shell,(other.slot+1)%8),s:p.s,x:p.x,phase:0}
+        actor={rig:new ClimberRig(this.models,(other.slot+1)%8),s:p.s,x:p.x,phase:0}
         this.scene.add(actor.rig.root)
         this.actors.set(other.id,actor)
       }
@@ -322,9 +359,8 @@ export class World {
       const deltaS=p.s-actor.s
       actor.s=mix(actor.s,p.s,t);actor.x=mix(actor.x,p.x,t)
       if(visible&&camping&&!actor.tent) {
-        actor.tent=new Mesh(tentModel('#e98326','#ce3919'),woven(this.assets.shell,.85))
-        actor.tent.scale.setScalar(.65)
-        actor.tent.castShadow=actor.tent.receiveShadow=true
+        actor.tent=tent(this.models,'#dc8a08',.3)
+        actor.tent.scale.setScalar(.72)
         this.scene.add(actor.tent)
       }
       if(actor.tent){
@@ -345,6 +381,7 @@ export class World {
     const {ground:g,helicopter:heli,map} = this.route
     const camera=this.camera
     map.map.visible=v.camera==='map'
+    if(v.camera!=='map')this.mapped=false
     heli.root.visible=v.camera==='air'
     if(v.camera==='fit'){
       const focus=g.position(2.4)
@@ -354,12 +391,18 @@ export class World {
       camera.position.copy(focus).add(this.mouse.set(0,1.18,distance))
       camera.lookAt(this.aim.copy(focus).add(this.mouse.set(0,.969,0)))
     } else if(v.camera==='map') {
-      const target=g.position(LENGTH[g.route]*.489)
-      target.y=246
-      const radius=1400*clamp(v.zoom,.48,1.55)*Math.max(1,.72/camera.aspect)
-      camera.position.copy(target).add(this.mouse.set(Math.sin(v.orbit)*radius*.69,radius*.94,Math.cos(v.orbit)*radius*.69))
-      camera.lookAt(target)
-      map.here.position.copy(g.position(p.s,p.x,13))
+      const near=v.focus!==undefined
+      const target=near?g.position(LENGTH[g.route]*v.focus!):g.position(LENGTH[g.route]*.489)
+      if(!near)target.y=492
+      const radius=(near?1250:3150)*clamp(v.zoom,.36,1.55)*Math.max(1,.72/camera.aspect)
+      const from=this.mouse.set(Math.sin(v.orbit),0,Math.cos(v.orbit)).multiplyScalar(radius*(v.satellite?.05:.69))
+      from.y=radius*(v.satellite?1.12:near?.72:.94);from.add(target)
+      const ease=this.mapped?1-Math.exp(-v.dt*5):1
+      this.mapped=true
+      this.mapAim.lerp(target,ease);this.mapFrom.lerp(from,ease)
+      camera.position.copy(this.mapFrom)
+      camera.lookAt(this.mapAim)
+      map.here.position.copy(g.position(p.s,p.x,26))
     } else if (v.camera==='air') {
       const t=clamp(v.elapsed/5.9,0,1)
       const q=136+74*t
@@ -388,9 +431,10 @@ export class World {
     this.layout(v.quality,v.camera)
     const {camp,trail,rocks}=this.route
     camp.visible=p.s<138||v.camera==='fit'||v.camera==='air'
-    if(camp.visible)camp.userData.wind(v.time)
+    camp.userData.crew.visible=v.others.length===0&&p.s<60&&v.camera!=='fit'
+    if(camp.visible)camp.userData.wind(v.time,.6+.5*conditions(this.course,p.s,p.time).squall)
     visibility(rocks,p.s,v.quality==='economy'?105:220)
-    trail.update(p,v.time)
+    trail.update(p,v.time,.7)
     this.player(p,v)
     this.team(v)
     this.special(p,v)
@@ -406,7 +450,10 @@ export class World {
         this.tether.visible=true
       }
     }
-    const resting=Boolean(p.shelterUntil && p.time<p.shelterUntil && (v.camera==='eyes'||v.camera==='follow'))
+    const zipping=v.task?.kind==='camp'&&v.task.step===1, left=(p.shelterUntil??0)-p.time
+    const resting=zipping||left>0&&(v.camera==='eyes'||v.camera==='follow')
+    this.door=zipping?v.task!.value:mix(this.door,left>1.1?1:0,1-Math.exp(-v.dt*3.4))
+    if(resting)closeDoor(this.shelter,this.door)
     this.shelter.visible=resting
     if(resting){
       this.own.root.visible=this.hands.root.visible=this.tether.visible=false
@@ -421,13 +468,29 @@ export class World {
     }
     this.lighting(p,v)
     if(resting)this.route.weather.root.visible=false
-    this.renderer.render(this.scene,this.camera)
+    if(v.quality==='economy'||this.lastScale<.8){
+      this.renderer.render(this.scene,this.camera)
+      const {triangles,calls}=this.renderer.info.render
+      this.totals={triangles,calls}
+    }else{
+      if(!this.post){this.post=new Post();this.sized=''}
+      const {width,height}=this.renderer.domElement, size=width+'x'+height
+      if(this.sized!==size){this.post.resize(width,height);this.sized=size}
+      const near=v.camera==='eyes'||v.camera==='follow'
+      this.totals=this.post.render(this.renderer,this.scene,this.camera,{clock:v.time%60,storm:this.route.air.storm.value,
+        cold:near?clamp((36.2-p.temperature)/3.2,0,1):0,pulse:near?clamp((32-p.health)/32,0,1)*(.75+.25*Math.sin(v.time*5)):0,
+        ao:v.camera!=='map'&&this.lastScale>=.9})
+    }
   }
 
   dispose(){
     this.route?.dispose()
     disposeTree(this.scene)
     for(const tex of Object.values(this.assets)) if('dispose' in tex)tex.dispose()
+    disposeModels(this.models)
+    this.post?.dispose()
+    this.env?.dispose()
+    this.pmrem.dispose()
     this.sun.shadow.dispose()
     this.renderer.dispose()
   }

@@ -1,27 +1,29 @@
 import { btn, icon, mmss, num, round, select, escape, type SymbolName } from './icons.ts'
 import { specimen } from './lobby.ts'
-import { actionsText, drills, medals, modes, routeFacts, routesCN, type Setup, type Trek } from '../play/game.ts'
+import { actionsText, drillFacts, drills, medals, modes, routeFacts, routesCN, stationTitles, type Setup, type Trek } from '../play/game.ts'
 import { catalogue, isGear, type Item } from '../play/gear.ts'
 import { beijingDay, SLOTS, type Journal } from '../host/journal.ts'
 import { BOARDS, issueText, type Board, type Rank } from '../host/toy.ts'
-import { altitude, conditions, countBits, lengthOf, routes } from '../../shared/route.ts'
+import { CAMPS, LENGTH, STATIONS, altitude, conditions, countBits, lengthOf, routes } from '../../shared/route.ts'
+import { archives, waypoints } from '../play/lore.ts'
+import { profile } from './map.ts'
 import { hot } from '../../shared/trek.ts'
 import type { Quality } from '../scene/world.ts'
 import type { Radio } from '../../shared/radio.ts'
 import { SIGNALS } from '../../shared/wire.ts'
 
-export type Panel='safety'|'route'|'drills'|'detail'|'settings'|'board'|'saves'|'help'|'confirm'|'pause'|'bag'|'flow'|'watch'|'guide'|'journal'|'camp'|'team'|'online'|'join'|'room'|'leave'|'overwrite'|'warning'|'album'|'remove-shot'|'log'
+export type Panel='safety'|'route'|'drills'|'detail'|'settings'|'board'|'saves'|'help'|'confirm'|'pause'|'bag'|'flow'|'watch'|'guide'|'journal'|'camp'|'team'|'join'|'room'|'leave'|'overwrite'|'warning'|'album'|'remove-shot'|'log'|'archive'|'relic'|'task'|'daily'
 export interface Preferences {
   mute:boolean; quality:Quality; controls:'auto'|'touch'|'keys'; motion:boolean; reduced:boolean;
-  skipFlight:boolean; sensitivity:number; camera:'eyes'|'follow'; safety:boolean
+  skipFlight:boolean; handson:boolean; learned:boolean; sensitivity:number; camera:'eyes'|'follow'; safety:boolean
 }
-export const defaults:Preferences={mute:false,quality:'auto',controls:'auto',motion:false,reduced:false,skipFlight:false,sensitivity:1,camera:'eyes',safety:false}
+export const defaults:Preferences={mute:false,quality:'auto',controls:'auto',motion:false,reduced:false,skipFlight:false,handson:true,learned:false,sensitivity:1,camera:'eyes',safety:false}
 export function loadOptions():Preferences {
   try {
     const saved=JSON.parse(localStorage.getItem('snowline_options')??'null')
     const p={...defaults}
     if(!saved||typeof saved!=='object')return p
-    for(const key of ['mute','skipFlight','reduced','safety'] as const)if(typeof saved[key]==='boolean')p[key]=saved[key]
+    for(const key of ['mute','skipFlight','reduced','safety','handson','learned'] as const)if(typeof saved[key]==='boolean')p[key]=saved[key]
     if(['auto','cinematic','balanced','economy'].includes(saved.quality))p.quality=saved.quality
     if(['auto','touch','keys'].includes(saved.controls))p.controls=saved.controls
     if(['eyes','follow'].includes(saved.camera))p.camera=saved.camera
@@ -44,7 +46,7 @@ function toggle(command:string,name:string,on:boolean) {
 }
 export function safety(start:boolean){
   return panel('出发须知',`<div class="safety-graphic">${icon('ridge',52)}<b>5200</b>${icon('arrow')}<b>8848.86</b>${icon('arrow')}${icon('tent',34)}</div>
-    <h3>攀上峰顶，安全回营</h3><p>沿红色路旗向前。冰隙前抓绳，血氧下降时调高供氧。登顶后会自动转身，沿原路回到大本营才算完成。</p>
+    <h3>攀上峰顶，安全回营</h3><p>沿红色路旗向前。冰隙前抓绳，血氧下降时调高供氧。登顶后会自动转身，返回北坳 C1 才算完成。</p>
     <p class="caution">高海拔攀登有生命危险。游戏中的地形、装备、供氧和救援均为虚构或简化，不可用于现实登山。</p>
     ${btn(start?'accept':'back',start?'了解风险，出发':'我知道了','arrow','primary wide')}`)
 }
@@ -52,9 +54,26 @@ export function routePanel(s:Setup) {
   return panel('选择路线',routes.map(r=>row('route:'+r,routesCN[r],routeFacts[r],r==='free'?'north':r==='south'?'route':'ridge',s.route===r)).join('')+
     (s.mode==='daily'?'<p>每日挑战使用统一的北坡天气。改选其他路线会切换为经典远征。</p>':''))
 }
+const drillIcons=['rope','rope','wind','rotate','route','oxygen','signal'] as const
 export function drillPanel(s:Setup) {
-  const desc=['沿冰梯穿过裂口，保持抓绳。','先解开冻结的阀门，再抵达前方路标。','从高处出发，沿下撤方向返回 53 米。','取得一台记录仪，折返起点。']
-  return panel('专项练习',drills.map((title,i)=>row('drill:'+i,title,desc[i],(['rope','oxygen','wind','signal'] as const)[i],i===s.drill)).join('')+'<p>练习不计榜，也不会改动正式远征存档。</p>')
+  return panel('快速练习','<p>单人，不限次数，不占存档，不计排名。</p><div class="drill-grid">'+drills.map((title,i)=>row('drill:'+i,title,drillFacts[i],drillIcons[i],i===s.drill)).join('')+'</div>','wide-sheet')
+}
+export function dailyPanel(j:Journal,seed:number){
+  const c={route:'north' as const,mission:'climb' as const,seed}, at=LENGTH.north*.535
+  const bars=Array.from({length:48},(_,i)=>conditions(c,at,i*15).wind), top=Math.max(...bars), k=bars.indexOf(top), done=j.today()
+  return panel('今日北坡',`<div class="sync"><b>${beijingDay().replaceAll('-','.')}</b><span>大风口风速预报　最强 <b class="num">${Math.round(top)} km/h</b></span></div>
+    <div class="winds">${bars.map((v,i)=>`<i class="${i===k?'peak':''}" style="height:${v/top*100}%"></i>`).join('')}</div><div class="axis"><span>出发</span><span>6 分钟</span><span>12 分钟</span></div>
+    <h3>${done?.date===beijingDay()?'今天的首次成绩　'+num(done.score)+' 分':'今天还没有留下足迹'}</h3>
+    <p>北京时间零点更新。所有人遇到同样的风雪和落冰，每天只记第一次结算。读档和重复挑战只作练习。</p>${btn('start','挑战今日北坡',undefined,'primary wide')}`)
+}
+export function archivePanel(mask:number,run?:Trek){
+  const all=mask|(run?.body.archives??0)
+  return panel('山史档案',`<div class="sync"><b>${countBits(all)} / 9</b><span>沿途石堆上的铭牌会解锁一段往事</span></div>
+    <div class="folio">${archives.map(([title,when,text],i)=>all&(1<<i)?`<article><small>${when}</small><h3>${title}</h3><p>${text}</p></article>`:`<article class="sealed">${icon('lock',18)}<h3>档案 ${i+1}</h3><p>尚未发现</p></article>`).join('')}</div>`,'wide-sheet')
+}
+export function relicPanel(i:number){
+  const [title,when,text]=archives[i]
+  return panel('山史档案',`<article class="relic"><small>${when}</small><h3>${title}</h3><p>${text}</p></article>${btn('back','收好，继续走','arrow','primary wide')}${btn('archive','查看全部档案',undefined,'quiet wide')}`)
 }
 export function itemPanel(id:Item,s:Setup) {
   const [name,price,g,hint]=catalogue[id]
@@ -70,6 +89,7 @@ export function settings(p:Preferences,container:boolean,inGame:boolean){
     choices('操作',Object.entries(m).map(([k,v])=>select('controls:'+k,v,p.controls===k)).join('')),
     choices('灵敏度',[.7,1,1.4].map((v,i)=>select('sensitivity:'+v,['平稳','标准','灵敏'][i],v===p.sensitivity)).join('')),
     toggle('mute','游戏声音',!p.mute),toggle('motion','陀螺仪环视',p.motion),
+    toggle('handson','亲手操作保温壶、帐篷和电台',p.handson),
     toggle('reduced','减少镜头晃动',p.reduced),toggle('skip-flight','跳过进场动画',p.skipFlight),
     container?choices('屏幕方向',btn('orient:auto','自动')+btn('orient:portrait','竖屏')+btn('orient:landscape','横屏')):'',
     inGame?row('lock','锁定鼠标','按 Esc 释放，也可直接拖动环顾。','focus'):'',
@@ -107,8 +127,8 @@ export function ranks(rows:Rank[]){
 }
 export function help() {
   const keys=[
-    ['W A S D / 方向键','前后移动、横移'],['鼠标拖动 / R','环视、回正视角'],['空格 / C','按住抓绳、蹲伏避险'],
-    ['F','读取观测站、回收仪器或解冻'],['Q / E','降低、提高氧气流量'],['T / B','扎营、打开补给'],
+    ['W A S D / 方向键','前后移动、横移'],['鼠标拖动 / R','环视、回正视角'],['空格 / C','按住抓绳、低姿抗风'],
+    ['F','调频、查看遗迹、领补给、解冻'],['Q / E','降低、提高氧气流量'],['T / B','扎营、打开补给'],
     ['V / G / N','切换视角、地图、腕表'],['P / Z','快行、连续前行'],['1 – 4','外套、雪镜、头灯、冰爪'],
     ['K / H / Esc','拍照、净屏、暂停或返回'],
   ]
@@ -131,7 +151,7 @@ export function pause(t:Trek, soundOn:boolean){
 }
 export function bag(run:Trek) {
   const b=run.body
-  const supplies=[['water','drink'],['food','eat'],['warmers','warm'],['medicine','aid'],['air','swap']] as const
+  const supplies=[['water','drink'],['food','eat'],['warmers','warm'],['medicine','aid'],['air','swap'],['cells','cell']] as const
   const gear=[['coat','shell'],['goggles','goggles'],['light','lamp'],['crampons','spikes']] as const
   return panel('背包与穿戴',`<div class="supplies">${supplies.map(([k,a])=>
     `<button data-cmd="use:${a}" ${!b.stock[k]?'disabled':''}>${specimen(k)}<b>${actionsText[a]}</b><small>×${b.stock[k]}</small></button>`).join('')}
@@ -145,38 +165,47 @@ export function oxygen(t:Trek){
     <div class="tabs flow">${[0,1,2,3,4].map(n=>select('flow:'+n,n?n+' L':'关闭',b.flow===n)).join('')}</div><p>当前血氧 ${Math.round(b.spo2)}%　·　流量单位 L/min</p>
     ${btn(b.frozen?'use:thaw':'use:swap',b.frozen?'解冻阀门':'更换气瓶','oxygen','primary wide')}`)
 }
-export function vitals(t:Trek){
-  const b=t.body,c=t.course, now=conditions(c,b.s,b.time)
-  const stats:[SymbolName,string,number][]=[['heart','健康',b.health],['bolt','体力',b.stamina],['droplet','水分',b.hydration],['food','饱食',b.energy],['oxygen','血氧',b.spo2]]
-  return panel('远征腕表',`<div class="sync"><strong>${t.region} · ${Math.round(altitude(c,b.s))} m</strong>${mmss(b.time)}</div>
-    <div class="bio">${stats.map(([id,name,value])=>`<div>${icon(id,19)}${name}<meter min="0" max="100" value="${value}"></meter><b>${Math.round(value)}%</b></div>`).join('')}</div>
-    <div class="info-row">体温 <b>${b.temperature.toFixed(1)}°C</b></div>
-    <div class="info-row">当前天气 <b>${Math.round(now.temp)}°C · 风速 ${Math.round(now.wind)} km/h</b></div>
-    <div class="forecast">${[0,60,120,180].map(dt=>{
+export type WatchPage='route'|'weather'|'body'
+export function vitals(t:Trek,page:WatchPage='route'){
+  const b=t.body,c=t.course,n=LENGTH[c.route], now=conditions(c,b.s,b.time)
+  const tabs=`<div class="tabs">${([['route','路线'],['weather','天气'],['body','身体']] as const).map(([id,name])=>select('watch-page:'+id,name,id===page)).join('')}</div>`
+  let body=''
+  if(page==='route'){
+    const camps=[{at:0,name:'BC',done:true},...CAMPS[c.route].map(k=>({at:k.at,name:k.short,done:b.top>=altitude(c,k.at*n)-1})),{at:1,name:'峰顶',done:b.summit}]
+    const list=waypoints[c.route], i=Math.max(0,list.filter(stop=>stop[1]*n<=b.s+4).length-1), near=list[i]
+    body=`<div class="sync"><b>${t.region}</b><b class="num">${Math.round(altitude(c,b.s))} m</b></div>${profile(c.route,b.s/n,camps,-1,...(innerWidth<640?[370,190]:[640,innerHeight<500?170:230]) as [number,number],true)}
+      <p><b>${near[0]}</b>　${near[2]}</p><p class="legend"><i></i>橙段：裂隙、强风或陡岩</p>`
+  }
+  if(page==='weather')body=`<div class="readouts"><div><small>气温</small><b>${Math.round(now.temp)}°C</b></div><div><small>体感</small><b>${Math.round(now.temp-now.wind*.18)}°C</b></div><div><small>风速</small><b>${Math.round(now.wind)}<em> km/h</em></b></div><div><small>气压</small><b>${Math.round(1013*Math.exp(-altitude(c,b.s)/8000))}<em> hPa</em></b></div></div>
+    <h3>沿路预报</h3><div class="forecast">${[0,60,120,180].map(dt=>{
       const w=conditions(c,clampS(b.s+(b.returning?-1:1)*dt*4,lengthOf(c)),b.time+dt)
-      return `<div><small>${dt?'+'+dt/60+' 分钟':'此刻'}</small>${icon(w.squall>.4?'wind':'sun',24)}<b>${Math.round(w.temp)}°</b></div>`
-    }).join('')}</div>${btn('flow','调节供氧','oxygen','secondary wide')}`)
+      return `<div><small>${dt?dt/60+' 分钟后':'此刻'}</small>${icon(w.squall>.4?'wind':'sun',24)}<b>${Math.round(w.temp)}°</b><small>${Math.round(w.wind)} km/h</small></div>`
+    }).join('')}</div>`
+  if(page==='body'){
+    const stats:[SymbolName,string,number][]=[['heart','健康',b.health],['bolt','体力',b.stamina],['droplet','水分',b.hydration],['food','饱食',b.energy],['brain','清醒',b.focus],['oxygen','血氧',b.spo2]]
+    const risk=b.spo2<70?'高':b.spo2<80?'中':'低', frost=b.temperature<35?'高':b.temperature<36?'中':'低'
+    body=`<div class="bio">${stats.map(([id,name,value])=>`<div>${icon(id,19)}${name}<meter min="0" max="100" low="25" value="${value}"></meter><b>${Math.round(value)}%</b></div>`).join('')}</div>
+      <div class="readouts"><div><small>体温</small><b>${b.temperature.toFixed(1)}°C</b></div><div><small>高原反应</small><b class="${risk==='高'?'danger':''}">${risk}</b></div><div><small>冻伤风险</small><b class="${frost==='高'?'danger':''}">${frost}</b></div><div><small>头灯</small><b>${Math.round(b.lamp)}%</b></div></div>${btn('flow','调节供氧','oxygen','secondary wide')}`
+  }
+  return panel('腕表',tabs+body,'wide-sheet')
 }
 function clampS(s:number,n:number){return Math.min(n,Math.max(0,s))}
-export function guide(t:Trek|undefined, j:Journal) {
-  const b=t?.body
-  const goal=t?.destination
-  return panel('远征手册',`${t&&b&&goal?`<div class="sync"><b>${goal.name} · ${Math.round(Math.abs(goal.at-b.s))} m</b>${btn('map','地图','map')}</div>
-    <p>最高 ${num(b.top)} m　·　观测站 ${countBits(b.samples)}/4　·　仪器 ${countBits(b.caches)}/4</p>`:''}
-    ${row('album','远征相册','查看本机拍摄的山景和队伍合影。','camera')}
-    ${row('help','入门与操作','输入方式、补给、供氧和地图','help')}
-    <details open><summary>气象考察</summary><p>风雪窗口短暂。沿橙色路旗上行，在四座气象站旁读取数据，越过冰隙，登顶后原路返营。也可以在背包中选择提前下撤。</p></details>
-    <details><summary>回收撤离</summary><p>风暴在 115 秒后封山。取回至少一台记录仪，折返大本营。走得越远，仪器价值越高。返回时才会计分。</p></details>
-    <details><summary>冰川与缺氧</summary><p>过桥时按住抓绳以稳定身体。落冰到来时蹲伏或抓绳。高处注意血氧和阀门冻结，气瓶耗尽后及时更换。扎营可恢复体力，消耗一份燃气。</p></details>
-    <h3>徽章 · ${countBits(j.medals)} / ${medals.length}</h3>
-    <div class="medals">${medals.map((label,i)=>`<div class="${j.medals&(1<<i)?'achieved':''}">${icon('star',18)}${label}</div>`).join('')}</div>`)
+export type GuidePage='goal'|'medal'|'log'
+export function guide(t:Trek|undefined, j:Journal, page:GuidePage='goal', log='') {
+  const b=t?.body, goal=t?.destination, route=t?.course.route??'north'
+  const tabs=`<div class="tabs">${([['goal','探险目标'],['medal','徽章墙 '+countBits(j.medals)+'/'+medals.length],...(t?[['log','本局记录']]:[])] as [GuidePage,string][]).map(([id,name])=>select('guide-page:'+id,name,id===page)).join('')}</div>`
+  let body=''
+  if(page==='goal')body=`${t&&goal&&b?`<div class="sync"><b>${goal.name} · ${Math.round(Math.abs(goal.at-b.s))} m</b>${btn('map','全景地图','map')}</div>`:''}
+    <div class="aims"><section><h3>${icon('signal',19)} 信号接力 <em>${countBits(b?.samples??0)}/5</em></h3><p>找到天线，靠近后调频。锁定三次即可接通，恢复体力和清醒。</p>
+      <ol>${stationTitles[route].map((name,i)=>`<li class="${b&&b.samples&(1<<i)?'done':''}"><i>${i+1}</i>${name}<em>${Math.round(5200+3648.86*STATIONS[i])} m</em></li>`).join('')}</ol></section>
+    <section>${row('archive','山史档案 '+countBits(j.relics|(b?.archives??0))+'/9','沿途石堆上的九段往事','journal')}${row('album','远征相册','本机保存的山景与合影','camera')}${row('help','操作说明','键盘、鼠标与触屏','help')}
+      <p>登顶后沿原路返回${route==='north'?'北坳 C1':'第三座营地'}，才算完成远征。</p></section></div>
+    ${t?btn('back','继续攀登','arrow','primary wide'):''}`
+  if(page==='medal')body=`<div class="medals">${medals.map((label,i)=>`<div class="${j.medals&(1<<i)?'achieved':''}">${icon(j.medals&(1<<i)?'star':'lock',18)}${label}</div>`).join('')}</div>`
+  if(page==='log')body=log
+  return panel('远征手册',tabs+body,'wide-sheet')
 }
 
-export function onlinePanel(configured:boolean,route:Setup['route'],recovery:boolean) {
-  return panel('联机组队',`<div class="tabs">${select('team-mode:climb','结伴登顶',!recovery)}${select('team-mode:recovery','回收撤离',recovery)}</div>
-    <p>${routesCN[route]} · 统一远征装备 · 仅使用队员编号</p>
-    ${configured?row('match','匹配队友','找到同路线队友后直接出发。','group')+row('host','创建私房','2 至 4 人，队长决定出发时间。','flag')+row('join','输入房间号','用六位邀请码加入队友。','radio'):`<p class="caution">此版本未连接外部联机服务。可先单人完成远征或回收任务。</p>${btn('solo-recovery','单人回收撤离','signal','primary wide')}`}`)
-}
 export function teamPanel(radio:Radio){
   const s=radio.latest
   if(!s)return panel('正在连接',`<p>正在与队伍建立联系…</p>${btn('disconnect','取消匹配')}`)

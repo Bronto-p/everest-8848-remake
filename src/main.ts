@@ -4,14 +4,14 @@ import './ui/field.css'
 import './ui/panels.css'
 import { Radio, type RadioEvent } from '../shared/radio.ts'
 import { errors, SIGNALS, type Join } from '../shared/wire.ts'
-import { rest, type Action } from '../shared/trek.ts'
-import { altitude, conditions, countBits, LENGTH, type Route } from '../shared/route.ts'
+import { act, rest, type Action } from '../shared/trek.ts'
+import { altitude, CAMPS, conditions, countBits, LENGTH, type Route } from '../shared/route.ts'
 import { beijingDay, type Difficulty, type Slot } from './host/journal.ts'
 import { ToyRuntime } from './host/runtime.ts'
 import { issue, issueText, type Board } from './host/toy.ts'
 import { Input } from './play/input.ts'
 import { adjust, issueWithPack, items, preset, type Item } from './play/gear.ts'
-import { courseFor, modes, preserveAuto, recordMilestones, standardSetup, Trek, type Mode } from './play/game.ts'
+import { courseFor, drillFacts, modes, preserveAuto, recordMilestones, standardSetup, suitOpen, suitUnlock, Trek, type Mode, type Net, type Setup, type Track } from './play/game.ts'
 import { Soundscape } from './play/sound.ts'
 import { Album, picture } from './play/album.ts'
 import { FieldLog } from './play/dispatch.ts'
@@ -20,8 +20,11 @@ import type { Quality, View, World } from './scene/world.ts'
 import { btn, escape, icon, num } from './ui/icons.ts'
 import * as panels from './ui/panels.ts'
 import type { Panel } from './ui/panels.ts'
-import { home, gear, outcome } from './ui/lobby.ts'
-import { flight, hud, mapOverlay, renderHud } from './ui/hud.ts'
+import { colorNames, home, gear, outcome } from './ui/lobby.ts'
+import { flight, hud, lessons, renderHud } from './ui/hud.ts'
+import { mapOverlay, placeLabels, stops, type Layer } from './ui/map.ts'
+import { Task, type TaskKind } from './ui/task.ts'
+import { pilot } from './play/lore.ts'
 
 type Page='home'|'gear'|'air'|'play'|'map'|'photo'|'result'|'loading'
 const main=document.querySelector<HTMLElement>('#stage')!
@@ -48,7 +51,7 @@ let page:Page='home'
 let run:Trek|undefined
 let world:World|undefined, building:Promise<World>|undefined
 let selected:Item='coat',category=0, board:Board=1
-let fullModel=false, teamRecovery=false, submitting=false, submitted=false
+let fullModel=false, submitting=false, submitted=false
 let selectedSlot:Slot='one',erase=false
 let queued:Action|undefined
 let nextPaint=0
@@ -59,6 +62,8 @@ let playingTeam=false, stableCamera=prefs.camera
 let finishedMessage='',hintUntil=0
 let offline=false
 const steps:number[]=[]
+let task:Task|undefined, browsing=false, lesson=-1, turned=0, foundRelic=0, seenRelics=0
+let layer:Layer='route', stop=0, watchPage:panels.WatchPage='route', guidePage:panels.GuidePage='goal'
 const view:View={camera:prefs.camera,orbit:0,zoom:1,elapsed:0,time:0,dt:0,controls:rest(),
   yaw:0,pitch:0,quality:prefs.quality,reduced:prefs.reduced,others:[]}
 const input=new Input(command,(dx,dy)=>{
@@ -68,7 +73,7 @@ const input=new Input(command,(dx,dy)=>{
     return
   }
   view.orbit+=dx*.009
-  if(page==='map')view.zoom=Math.min(1.55,Math.max(.55,view.zoom+dy*.0024))
+  if(page==='map')view.zoom=Math.min(1.55,Math.max(.4,view.zoom+dy*.0024))
 })
 
 function message(t:string,ms=2400){
@@ -102,17 +107,17 @@ function render(){
   cover.hidden=!canvas.hidden
   let markup=''
   if(page==='home')markup=home(setup,prefs.mute,!!journal.load('auto'))
-  if(page==='gear')markup=gear(setup,category,fullModel)
+  if(page==='gear')markup=gear(setup,category,fullModel,journal.medals)
   if(page==='loading')markup=`<section class="loading"><span>${icon('ridge',36)} 正在准备山地</span><i></i>${btn('home','返回',undefined,'quiet')}</section>`
   if(page==='air')markup=flight()
   if(page==='play'&&run)markup=hud(run.online)
-  if(page==='map'&&run)markup=mapOverlay(run)
+  if(page==='map'&&run)markup=mapOverlay(run,layer,stop,Boolean(view.satellite),journal.relics)
   if(page==='photo'&&run)markup=viewfinder(run)
   if(page==='result'&&run)markup=outcome(run,finishedMessage,!!host.container)
   main.innerHTML=markup
   const list=main.querySelector('.catalog')
   if(list)list.scrollTop=savedScroll
-  if(page==='play'&&run)renderHud(run,view,input)
+  if(page==='play'&&run)renderHud(run,view,input,lesson)
   updateMode()
 }
 function open(name:Panel,replace=false){
@@ -122,9 +127,11 @@ function open(name:Panel,replace=false){
   renderModal()
 }
 function clearModals(){
+  task=undefined;view.task=undefined
   album.clearUrls()
   stack.length=0
   modal.innerHTML=''
+  document.body.classList.remove('tasking')
   boardLoad++
   updateMode()
 }
@@ -132,9 +139,11 @@ function back(){
   if(current()){
     if(['room','join'].includes(current()!)){radio.close();playingTeam=false}
     if(current()==='confirm'||current()==='warning')pendingStart=undefined
+    if(current()==='task'){task=undefined;view.task=undefined}
     stack.pop()
     renderModal()
-  }else if(page==='map'||page==='photo'){page='play';view.camera=stableCamera;render()}
+  }else if(page==='map'&&browsing)toHome()
+  else if(page==='map'||page==='photo'){page='play';view.camera=stableCamera;render()}
   else if(page==='play'){open('pause');saveLocal(true)}
   else if(page==='air')skipIntro()
   else if(page==='gear'&&fullModel){fullModel=false;render()}
@@ -143,7 +152,7 @@ function back(){
 function toHome(){
   job++
   if(run?.saveable)saveLocal(true)
-  playingTeam=false
+  playingTeam=false;browsing=false;lesson=-1
   radio.close()
   run=undefined
   page='home'
@@ -158,7 +167,7 @@ function toHome(){
 }
 function getWorld(){
   if(!building){
-    building=import('./scene/world.ts').then(module=>module.World.create(canvas))
+    building=import('./scene/world.ts').then(module=>module.World.create(canvas,part=>document.querySelector<HTMLElement>('.loading i')?.style.setProperty('--p',String(.06+part*.88))))
       .catch(err=>{building=undefined;throw err})
   }
   return building
@@ -194,6 +203,32 @@ function fitting(){
     page='gear';fullModel=false
   })
 }
+/** The three cards are entry points; evacuation always runs the recovery rules. */
+const plan=():Setup=>setup.track==='evac'?{...setup,mode:'recovery'}:setup
+function depart(){
+  if(setup.track==='solo'){if(setup.mode==='daily')open('daily');else start();return}
+  if(setup.net==='alone'){start();return}
+  if(!server)return message('这个版本没有接入联机服务，可以先单人出发。',3600)
+  if(setup.net==='join')return open('join')
+  connect({type:setup.net,route:setup.route,mission:setup.track==='evac'?'recovery':'climb'})
+}
+function panorama(){
+  const t=new Trek({...setup,mode:setup.mode==='practice'?'classic':setup.mode})
+  t.autosave=false
+  void prepare(()=>{world!.prepare(t.course,setup.color);run=t;browsing=true;openMap()})
+}
+function openMap(){
+  layer='route';view.camera='map';view.orbit=0;view.zoom=1;view.focus=undefined;view.satellite=false;page='map'
+  stop=nearest()
+}
+function nearest(){
+  const here=run!.body.s/LENGTH[run!.course.route], list=stops(run!,layer,journal.relics)
+  return list.reduce((best,s,i)=>Math.abs(s.at-here)<Math.abs(list[best].at-here)?i:best,0)
+}
+function showStop(i:number){
+  const list=stops(run!,layer,journal.relics)
+  stop=(i+list.length)%list.length;view.focus=list[stop].at;view.zoom=1;render()
+}
 function safetyThen(action:()=>void){
   if(!prefs.safety){
     pendingStart=action;open('confirm')
@@ -201,12 +236,12 @@ function safetyThen(action:()=>void){
 }
 function start(ignore=false){
   const problem=issueWithPack(setup.pack)
-  if(!ignore&&problem&&setup.mode!=='practice'){
+  if(!ignore&&problem&&setup.mode!=='practice'&&setup.track!=='evac'){
     pendingStart=()=>start(true)
     open('warning')
     return
   }
-  safetyThen(()=>enter(new Trek(setup)))
+  safetyThen(()=>enter(new Trek(plan())))
 }
 function enter(t:Trek){
   const intro=!t.online&&!t.restored&&t.mode==='classic'&&!prefs.skipFlight
@@ -235,7 +270,9 @@ function enter(t:Trek){
     queued=undefined
     hintUntil=t.body.time+(t.restored?2:9)
     lastLocal=t.body.time;lastZone=-1
-    steps.length=0
+    steps.length=0;browsing=false
+    seenRelics=t.body.archives
+    lesson=t.mode==='classic'&&!t.online&&!t.restored&&!prefs.learned?0:-1;turned=0
   })
 }
 function skipIntro(){
@@ -271,6 +308,7 @@ function finish(t:Trek){
   if(t.mode==='daily'&&t.date!==beijingDay())eligible=false
   if(t.body.outcome==='safe'){
     if(t.mode==='practice')journal.unlock(5)
+    else if(t.mode==='relics')journal.unlock(12)
     else {
       if(t.course.mission==='recovery'){
         journal.unlock(7);if(countBits(t.body.caches)===4)journal.unlock(11)
@@ -280,7 +318,7 @@ function finish(t:Trek){
         if(t.online)journal.unlock(8)
         if(t.course.route==='free')journal.unlock(10)
         if(t.mode==='daily')journal.unlock(4)
-        if(countBits(t.body.samples)===4)journal.unlock(6)
+        if(countBits(t.body.samples)===5)journal.unlock(6)
       }
     }
   }
@@ -289,7 +327,7 @@ function finish(t:Trek){
   })
   if(journal.best(1)&&journal.best(2))journal.unlock(2)
   if(!eligible)t.restored=true
-  finishedMessage=t.ranked?(host.container?'本次成绩已记入远征记录，可自行提交到 B 站。':'本次成绩已记入本机远征记录。'):t.mode==='practice'?'练习不计入排行榜。':t.body.outcome==='safe'?'本次旅程不计入公开榜单。':'整理补给，再次出发。'
+  finishedMessage=t.ranked?(host.container?'本次成绩已记入远征记录，可自行提交到 B 站。':'本次成绩已记入本机远征记录。'):t.mode==='practice'?'练习不计入排行榜。':t.mode==='relics'?'九段往事已收进山史档案。':t.body.outcome==='safe'?'本次旅程不计入公开榜单。':'整理补给，再次出发。'
   void host.sync()
   render()
 }
@@ -364,7 +402,8 @@ function connect(cmd:Join){
     radio.connect(cmd)
   })
 }
-function action(a:Action) {
+const jobs:Partial<Record<Action,TaskKind>>={sample:'relay',drink:'drink',camp:'camp'}
+function action(a:Action,done=false) {
   if(!run||!['play','map'].includes(page))return
   const b=run.body
   if(b.heldUntil>b.time) {
@@ -376,17 +415,34 @@ function action(a:Action) {
     return
   }
   if(a==='turn'&&b.summit){message('已登顶，请沿路下撤');return}
-  const stock={drink:'water',eat:'food',aid:'medicine',camp:'fuel',warm:'warmers',swap:'air'} as const
+  const stock={drink:'water',eat:'food',aid:'medicine',camp:'fuel',warm:'warmers',swap:'air',cell:'cells'} as const
   if(a in stock&&b.stock[stock[a as keyof typeof stock]]===0){
     message('没有可用补给');return
   }
+  const job=run.course.mission==='recovery'&&a==='sample'?undefined:jobs[a]
+  if(job&&prefs.handson&&!done&&page==='play'){
+    // Ask the rules first, so nobody pitches a tent only to be told the ground is wrong.
+    const probe=structuredClone(b)
+    act(run.course,probe,a)
+    if(probe.heldUntil>b.time||a==='drink'){
+      const mine=run
+      task=new Task(job,clean=>{
+        if(run!==mine)return
+        if(job==='relay'&&clean)journal.unlock(13)
+        action(a,true)
+      })
+      stack.length=0
+      open('task')
+      return
+    }
+  }
   if(run.online)radio.send({type:'action',action:a})
   else run.act(a)
-  world?.animate(a,view.time)
+  world?.animate(a,view.time,done)
   if(a==='camp'&&!run.online)recordMilestones(journal,b,run.course)
   if(a==='turn')input.center()
   if(a==='camp')saveLocal(true)
-  if(current()&&['flow','bag'].includes(current()!)&&['lamp','goggles','spikes','shell','swap'].includes(a)){
+  if(current()&&['flow','bag'].includes(current()!)&&['lamp','goggles','spikes','shell','swap','cell'].includes(a)){
     if(run.online)setTimeout(()=>{if(['flow','bag'].includes(current()??''))renderModal()},170)
     else renderModal()
   }else clearModals()
@@ -409,19 +465,24 @@ function renderModal(){
     case 'help':html=panels.help();break
     case 'pause':if(run)html=panels.pause(run,!prefs.mute);break
     case 'bag':if(run)html=panels.bag(run);break
-    case 'watch':if(run)html=panels.vitals(run);break
+    case 'watch':if(run)html=panels.vitals(run,watchPage);break
     case 'flow':if(run)html=panels.oxygen(run);break
-    case 'journal':case 'guide':html=panels.guide(page==='play'?run:undefined,journal);break
+    case 'journal':case 'guide':html=panels.guide(page==='play'?run:undefined,journal,guidePage,page==='play'&&run?fieldLog.markup(run):'');break
+    case 'task':if(task)html=task.markup();break
+    case 'daily':html=panels.dailyPanel(journal,Number(beijingDay().replaceAll('-','')));break
+    case 'archive':html=panels.archivePanel(journal.relics,page==='play'?run:undefined);break
+    case 'relic':html=panels.relicPanel(foundRelic);break
     case 'album':html=panels.panel('远征相册','<div id="photos"><p>正在读取本机相册…</p></div>','gallery');break
-    case 'log':if(run)html=fieldLog.markup(run);break
+    case 'log':if(run)html=panels.panel('本局记录',fieldLog.markup(run),'wide-sheet');break
     case 'remove-shot':html=panels.panel('删除此照片','<p>照片仅保存在本机，删除后无法恢复。</p>'+btn('confirm-delete','确认删除',undefined,'primary wide'));break
-    case 'online':html=panels.onlinePanel(Boolean(server),setup.route,teamRecovery);break
     case 'room':case 'team':html=panels.teamPanel(radio);break
     case 'join':html=panels.panel('加入队伍',`<form id="join-form"><label for="room-code">六位房间号</label><input id="room-code" inputmode="text" maxlength="6" minlength="6" required autocomplete="off" placeholder="输入房间号"><button class="primary wide" type="submit">加入队伍</button></form>`);break
     case 'leave':html=panels.panel('结束本次远征',`<p>${run?.online?'主动离队后不能恢复本席位。':run?.saveable?(run.autosave?'当前进度将保存在自动档。':'本局自动档停用，请先手动存档。'):'结束后将返回营地。'}</p>${btn('home','确认返回','home','primary wide')}`);break
     case 'camp':html=panels.panel('就地扎营',`<p>消耗 1 份炉头燃气，恢复体温和体力。扎营期间不能移动，冰梯和峰顶附近无法扎营。</p><p>剩余燃气　${run?.body.stock.fuel??0} 份</p>${btn('use:camp','搭起帐篷','tent','primary wide')}`);break
   }
   modal.innerHTML=html
+  document.body.classList.toggle('tasking',id==='task')
+  if(id==='task'&&task)task.bind(modal.querySelector<HTMLElement>('.task')!)
   if(id==='album')void photos(album,document.getElementById('photos')!,selectedPhoto)
   updateMode()
   if(id==='join')document.getElementById('room-code')?.focus()
@@ -459,12 +520,12 @@ function selectMode(m:Mode){
   setup.mode=m
   if(m==='daily'){setup.route='north';setup.level='standard';setup.pack=preset('standard')}
   render()
-  if(m==='practice')open('drills')
-  if(m==='daily')message('北京时间每日更新 · 同一天共用天气条件')
 }
 function command(raw:string){
   const [cmd,arg]=raw.split(':')
-  if(['pause','help','settings','journal','watch','camp','saves','flow','bag','guide','team','route','drills','safety','join'].includes(cmd)&&!arg){
+  if(['pause','help','settings','journal','watch','camp','saves','flow','bag','guide','team','route','drills','safety','join','archive','daily'].includes(cmd)&&!arg){
+    if(cmd==='watch'&&lesson===2)nextLesson()
+    if(cmd==='guide'||cmd==='journal')guidePage='goal'
     if(current()===cmd)back()
     else open(cmd as Panel)
     if(cmd==='pause')saveLocal(true)
@@ -503,11 +564,19 @@ function command(raw:string){
     case 'drill':setup.drill=Number(arg);clearModals();render();return
     case 'mode':selectMode(arg as Mode);return
     case 'route':setup.route=arg as Route;if(setup.mode==='daily'&&arg!=='north')setup.mode='classic';clearModals();render();return
-    case 'team-mode':teamRecovery=arg==='recovery';renderModal();return
-    case 'online-again':toHome();open('online');return
-    case 'online':teamRecovery=setup.mode==='recovery';open('online');return
-    case 'solo-recovery':setup.mode='recovery';clearModals();start();return
-    case 'match':case 'host':connect({type:cmd,route:setup.route,mission:teamRecovery?'recovery':'climb'});return
+    case 'track':setup.track=arg as Track;if(setup.track!=='evac'&&setup.net==='alone')setup.net='match';render();return
+    case 'net':setup.net=arg as Net;render();return
+    case 'depart':depart();return
+    case 'panorama':panorama();return
+    case 'online-again':toHome();return
+    case 'watch-page':watchPage=arg as panels.WatchPage;renderModal();return
+    case 'guide-page':guidePage=arg as panels.GuidePage;renderModal();return
+    case 'skip-lesson':endLessons();return
+    case 'layer':layer=arg as Layer;stop=nearest();view.focus=undefined;render();return
+    case 'stop':showStop(Number(arg));return
+    case 'stop-prev':showStop(stop-1);return
+    case 'stop-next':showStop(stop+1);return
+    case 'satellite':view.satellite=!view.satellite;render();return
     case 'launch-team':radio.send({type:'start'});return
     case 'disconnect':playingTeam=false;radio.close();clearModals();return
     case 'assist':radio.send({type:'assist',id:arg});clearModals();return
@@ -524,12 +593,14 @@ function command(raw:string){
       return
     }
     case 'category':category=Number(arg);render();main.querySelector('.catalog')?.scrollTo(0,0);return
-    case 'color':setup.color=Number(arg);useSetup();return
+    case 'color':if(!suitOpen(journal.medals,Number(arg))){message(colorNames[Number(arg)]+'　'+suitUnlock[Number(arg)][1]+'后解锁');return}
+      setup.color=Number(arg);useSetup();return
     case 'level':setup.level=arg as Difficulty;setup.pack=preset(setup.level);useSetup();return
     case 'mute':prefs.mute=!prefs.mute;break
     case 'sensitivity':prefs.sensitivity=Number(arg);break
     case 'controls':prefs.controls=arg as typeof prefs.controls;break
     case 'quality':prefs.quality=arg as Quality;break
+    case 'handson':prefs.handson=!prefs.handson;break
     case 'reduced':prefs.reduced=!prefs.reduced;break
     case 'skip-flight':prefs.skipFlight=!prefs.skipFlight;break
     case 'motion':
@@ -564,9 +635,9 @@ function command(raw:string){
     case 'hide':clearModals();document.body.classList.toggle('clean');return
     case 'lock':clearModals();void input.lock().then(ok=>{if(!ok)message('可按住鼠标拖动环顾')});return
     case 'center':input.center();clearModals();return
-    case 'map':view.camera='map';view.orbit=0;view.zoom=1;page='map';clearModals();render();return
-    case 'map-center':view.orbit=0;view.zoom=1;return
-    case 'zoom-in':view.zoom=Math.max(.55,view.zoom-.14);return
+    case 'map':if(!run)return;openMap();clearModals();render();return
+    case 'map-center':view.orbit=0;view.zoom=1;view.focus=undefined;return
+    case 'zoom-in':view.zoom=Math.max(.4,view.zoom-.14);return
     case 'zoom-out':view.zoom=Math.min(1.55,view.zoom+.14);return
     case 'leave':open('leave');return
     case 'flow':{
@@ -579,7 +650,7 @@ function command(raw:string){
       clearModals()
       return
     }
-    case 'interact':if(run?.prompt)action(run.prompt);else message('靠近气象站或记录仪后可互动');return
+    case 'interact':if(run?.prompt)action(run.prompt);else message('靠近天线、石堆或营地后可互动');return
     case 'use':action(arg as Action);return
     case 'retreat':action('turn');return
     case 'oxygen+':case 'oxygen-':case 'shell':case 'goggles':case 'lamp':case 'spikes':action(cmd);return
@@ -588,6 +659,37 @@ function command(raw:string){
   if(current())renderModal()
   if(page==='home')render()
 }
+function nextLesson(){
+  lesson++
+  if(lesson>=lessons.length)endLessons()
+}
+function endLessons(){
+  lesson=-1
+  if(!prefs.learned){prefs.learned=true;applyPrefs()}
+  if(page==='play'&&run)renderHud(run,view,input,lesson)
+}
+function teach(t:Trek){
+  if(lesson<0||current())return
+  if(lesson===0){turned+=Math.abs(view.yaw-lastYaw)+Math.abs(view.pitch-lastPitch);if(turned>.35)nextLesson()}
+  else if(lesson===1&&t.body.s>8)nextLesson()
+  else if(lesson===3&&t.body.flow>0)nextLesson()
+  lastYaw=view.yaw;lastPitch=view.pitch
+}
+let lastYaw=0,lastPitch=0
+/** A plaque found on the way opens its page once. */
+function relics(t:Trek){
+  const fresh=t.body.archives&~seenRelics
+  if(!fresh)return
+  seenRelics=t.body.archives
+  foundRelic=31-Math.clz32(fresh)
+  journal.collect(t.body.archives)
+  if(journal.relics===511)journal.unlock(12)
+  if(!t.online&&t.body.outcome==='active'&&!current())open('relic')
+}
+for(const type of ['keydown','keyup'] as const)window.addEventListener(type,e=>{
+  if(current()!=='task'||!task||e.repeat)return
+  if(task.key(e.code,type==='keydown'))e.preventDefault()
+},true)
 function pauseOnHide(){
   input.clear()
   if(page==='play'&&!run?.online&&!current())open('pause')
@@ -636,15 +738,19 @@ function tick(now:number){
   const dt=clampTime(elapsed/1000)
   const inPlay=page==='play'
   const moving=inPlay&&!current()
-  const animating=(moving||page==='air'||page==='gear'||page==='map'||page==='photo'||Boolean(run.online&&inPlay))
+  const animating=(moving||current()==='task'||page==='air'||page==='gear'||page==='map'||page==='photo'||Boolean(run.online&&inPlay))
   if(!animating&&now-lastRender<190)return
   view.dt=dt
   if(animating){view.time+=dt;phaseTime+=dt}
   view.elapsed=phaseTime
+  if(task&&current()==='task'){task.update(dt);view.task=task?.view}
+  if(!run)return
   const p=run.body
   if(page==='air') {
     const label=document.getElementById('shot-label')
-    if(label)label.textContent=phaseTime<5.9?(run.course.route==='south'?'飞越昆布冰川':'珠峰考察航线'):'抵达大本营 · 5200 m'
+    if(label)label.textContent=phaseTime<5.9?(run.course.route==='south'?'昆布冰川':'绒布冰川'):'大本营　5200 m'
+    const line=document.getElementById('pilot'),said=pilot[Math.min(pilot.length-1,Math.floor(phaseTime/8.8*pilot.length))]
+    if(line&&line.textContent!==said)line.textContent=said
     if(phaseTime>8.8)skipIntro()
   }
   if(inPlay){
@@ -662,7 +768,7 @@ function tick(now:number){
     if(wasBack!==p.returning){input.center();recordMilestones(journal,p,run.course)}
     if(p.outcome!=='active'){finish(run);return}
     if(run.saveable&&run.autosave&&moving){
-      const zone=Math.floor(p.s/LENGTH[run.course.route]*4)+(p.summit?5:0)
+      const zone=CAMPS[run.course.route].filter(c=>p.s>=c.at*LENGTH[run!.course.route]).length+(p.summit?10:0)
       if(zone!==lastZone||p.time-lastLocal>=12){
         const upload=zone!==lastZone&&lastZone>=0
         lastZone=zone
@@ -674,13 +780,18 @@ function tick(now:number){
     if(now-lastHud>90){
       lastHud=now
       fieldLog.update(run)
-      renderHud(run,view,input)
-      const dispatch=fieldLog.message(run)
-      const line=document.getElementById('dispatch')
-      if(line&&line.textContent!==dispatch)line.textContent=dispatch
-      if(!run.warning&&p.time<hintUntil){
+      teach(run)
+      relics(run)
+      renderHud(run,view,input,lesson)
+      const said=current()?null:fieldLog.speaking(run)
+      const box=document.getElementById('dispatch'),words=said?.text??''
+      if(box&&box.dataset.line!==words){
+        box.dataset.line=words
+        box.innerHTML=said?`<small>${icon('radio',15)}<b>${escape(said.who)}</b>${escape(said.role)}</small><p>${escape(words)}</p>`:''
+      }
+      if(!run.warning&&p.time<hintUntil&&lesson<0){
         const cue=document.getElementById('cue')
-        if(cue&&!cue.textContent)cue.textContent=run.mode==='practice'?run.destination.name+' · 沿路旗前进':
+        if(cue&&!cue.textContent)cue.textContent=run.mode==='practice'?drillFacts[run.drill]:
           run.course.mission==='recovery'?'靠近记录仪取回数据，折返营地':
           (prefs.controls==='touch'||matchMedia('(pointer: coarse)').matches||innerWidth<920?'摇杆行走 · 右侧环顾 · 点前行持续走':'WASD 移动 · 拖动环顾 · Z 持续前行 · V 视角')
       }
@@ -693,6 +804,7 @@ function tick(now:number){
   }
   if(page==='gear')view.orbit+=dt*.09
   world.draw(p,view)
+  if(page==='map')placeLabels((at,x)=>world!.project(at,x))
   lastRender=now
 }
 function clampTime(dt:number){return Math.min(.12,Math.max(0,dt))}
@@ -702,7 +814,30 @@ performance.mark('snowline:menu')
 host.start(inToy)
 requestAnimationFrame(tick)
 if(import.meta.env.DEV){
-  Object.assign(window,{snowlineStats:()=>({
+  Object.assign(window,{
+    /** Development only: walk the current run forward with a sensible pair of hands. */
+    snowlineWalk:(to:number,careful=true)=>{
+      const t=run
+      if(!t||t.online)return
+      for(let i=0;i<60*900&&t.body.outcome==='active';i++){
+        const p=t.body
+        if(p.returning?p.s<=to:p.s>=to)break
+        if(careful&&i%30===0&&p.time>=p.heldUntil){
+          if(p.frozen)t.act('thaw')
+          else if(p.oxygen<=1&&p.stock.air)t.act('swap')
+          else if(p.oxygen>0&&p.spo2<82&&p.flow<4)t.act('oxygen+')
+          else if(p.hydration<45&&p.stock.water)t.act('drink')
+          else if(p.energy<45&&p.stock.food)t.act('eat')
+          else if(p.temperature<35.6&&p.stock.warmers)t.act('warm')
+          else if(p.health<50&&p.stock.medicine)t.act('aid')
+          else if((p.focus<35||p.stamina<12)&&p.stock.fuel)t.act('camp')
+          else if(t.prompt==='restock')t.act('restock')
+        }
+        t.update({...rest(),forward:p.returning?-1:1,side:Math.max(-1,Math.min(1,-p.x*.6)),rope:Boolean(t.warning),crouch:t.warning.startsWith('落冰')},1/60)
+      }
+      return [Math.round(t.body.s),t.body.outcome,Math.round(t.body.time),t.warning]
+    },
+    snowlineStats:()=>({
     page,dialog:current(),time:run?.body.time,progress:run?.body.s,outcome:run?.body.outcome,
     renderer:world?.stats,intervals:steps.slice(),online:radio.connection,controls:view.controls,
   })})

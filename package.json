@@ -17,7 +17,7 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "release": "npm run check && npm run build && npm run package:toy",
-    "relief": "node scripts/mountain.ts"
+    "relief": "RELIEF_RAW=.relief.rgba node scripts/mountain.ts && python3 art/relief.py .relief.rgba && rm .relief.rgba"
   },
   "dependencies": {
     "three": "0.188.0",

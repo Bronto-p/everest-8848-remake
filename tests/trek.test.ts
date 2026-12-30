@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { inCrossing, routes, SUMMIT, type Course } from '../shared/route.ts'
+import { homeOf, inCrossing, routes, SUMMIT, type Course } from '../shared/route.ts'
 import { act, newClimber, rest, score, step } from '../shared/trek.ts'
 import { decode } from '../shared/wire.ts'
 
@@ -9,8 +9,8 @@ for (const route of routes) {
     const c: Course = { route, mission: 'climb', seed: 54328 }
     const p = newClimber(c)
     let turned = false, thawed = false
-    for (let i = 0; i < 15000 && p.outcome === 'active'; i++) {
-      if (p.s > 500 && p.flow < 2 && p.oxygen > 0 && !p.frozen) act(c, p, 'oxygen+')
+    for (let i = 0; i < 24000 && p.outcome === 'active'; i++) {
+      if (p.s > 800 && p.flow < 2 && p.oxygen > 0 && !p.frozen) act(c, p, 'oxygen+')
       if (p.frozen) { act(c, p, 'thaw'); thawed = true }
       if (p.oxygen <= 0) act(c, p, 'swap')
       if (p.energy < 40) act(c, p, 'eat')
@@ -29,7 +29,8 @@ for (const route of routes) {
     assert.equal(p.outcome, 'safe')
     assert.equal(p.top, SUMMIT)
     assert.ok(score(c, p) > 0)
-    assert.ok(p.s < 0.11)
+    assert.equal(p.archives, 0)
+    assert.ok(p.s <= homeOf(c) && p.s > homeOf(c) - 1)
     const final = structuredClone(p)
     step(c, p, { ...rest(), forward: 1 }, 0.1)
     act(c, p, 'drink')

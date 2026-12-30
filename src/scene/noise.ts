@@ -35,6 +35,6 @@ export function curve(points: readonly number[], t: number) {
   return b + 0.5 * w * ((c - a) + w * ((2 * a - 5 * b + 4 * c - d) + w * (3 * (b - c) + d - a)))
 }
 export const GRID = 1025
-export const CELL = 3.5
-export const WEST = -1792
-export const BEHIND = -1280
+export const CELL = 7
+export const WEST = -3584
+export const BEHIND = -2560

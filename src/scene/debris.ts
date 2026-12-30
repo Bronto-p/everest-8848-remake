@@ -1,101 +1,134 @@
 import {
-  Color, DodecahedronGeometry, Group, InstancedMesh, Matrix4, MeshStandardMaterial, BufferAttribute,
-  Quaternion, Euler, SRGBColorSpace, Vector3, Mesh, MeshBasicMaterial, DoubleSide,
+  Color, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, DoubleSide, Quaternion, Vector3, BufferGeometry, type Texture,
 } from 'three'
-import { noise, randomSource, smooth } from './noise.ts'
-import { Ground } from './ground.ts'
-import { LENGTH } from '../../shared/route.ts'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { noise, randomSource } from './noise.ts'
+import { DEPTH, Ground } from './ground.ts'
+import { CROSSINGS, LENGTH } from '../../shared/route.ts'
 import { rawGeometry } from './model.ts'
-import type { Landscape } from './terrain.ts'
+import { dress, type Models, type Part } from './assets.ts'
 
-function stone(id: number, detail: number, blue: boolean) {
-  const geo = new DodecahedronGeometry(1, detail)
-  const p = geo.getAttribute('position'), uv = geo.getAttribute('uv')
-  const colors: number[] = []
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
-    const shape = 1 + noise(x * 1.73 + y * .6, z * 1.87 + id * 100) * .26
-    const fracture = noise(x*7+id+y*.41,z*6-y*.3)
-    const crest = .61 + x*.22 - z*.14 + .22*noise(x*3+id,z*4.5) + fracture*.092
-    const r = blue ? (1-.28*Math.max(0,y))*Math.min(1.24, (shape+.08*fracture)/Math.max(.68,Math.abs(x),Math.abs(z),Math.abs(y))) : shape
-    const yy = blue ? Math.min(y*1.16, crest) : Math.min(y * r, .77 + x * .16 - z * .11)
-    p.setXYZ(i, x * r + y * .17, yy, z * r - y * .21)
-    const shade= .72+.28*smooth(-.36,.48,y)
-    colors.push(shade,shade,shade)
+type Placement = { at: Vector3; turn: Euler; size: Vector3; tone: Color }
+const scratch = new Matrix4(), quaternion = new Quaternion()
+function batch(part: Part, material: Part['material'], list: Placement[], shadow: boolean) {
+  const mesh = new InstancedMesh(part.geometry, material, list.length)
+  list.forEach((p, i) => {
+    mesh.setMatrixAt(i, scratch.compose(p.at, quaternion.setFromEuler(p.turn), p.size))
+    mesh.setColorAt(i, p.tone)
+  })
+  mesh.castShadow = shadow
+  mesh.receiveShadow = true
+  mesh.computeBoundingSphere()
+  return mesh
+}
+class Scatter {
+  private kinds = new Map<string, Placement[]>()
+  put(kind: string, at: Vector3, turn: Euler, size: number | Vector3, tone: Color) {
+    const list = this.kinds.get(kind) ?? []
+    list.push({ at, turn, size: size instanceof Vector3 ? size : new Vector3(size, size, size), tone })
+    this.kinds.set(kind, list)
   }
-  geo.computeVertexNormals()
-  const normals = geo.getAttribute('normal')
-  for(let i=0;i<p.count;i+=3) {
-    const nx=Math.abs(normals.getX(i)),ny=Math.abs(normals.getY(i)),nz=Math.abs(normals.getZ(i))
-    for(let n=i;n<i+3;n++){
-      const x=p.getX(n), y=p.getY(n), z=p.getZ(n)
-      uv.setXY(n,nx>nz && nx>ny ? z : x, ny>nx && ny>nz ? z : y*(blue?1.7:1))
-      if(blue){
-        const cap = smooth(.22,.78,y) * (.45+.55*smooth(.28,.89,normals.getY(n)))
-        colors[n*3] = .48 + cap*1.97
-        colors[n*3+1] = .75 + cap*.89
-        colors[n*3+2] = .9 + cap*.61
+  build(models: Models['rocks'], material: Part['material'], shadow: (kind: string) => boolean) {
+    const g = new Group()
+    for (const [kind, list] of this.kinds) g.add(batch(models[kind], material, list, shadow(kind)))
+    return g
+  }
+}
+
+export function debris(g: Ground, models: Models, stone: Texture) {
+  const rng = randomSource(1447)
+  const root = new Group()
+  const stoneCoat = dress(models.rocks.boulder_a.material, { snow: .82, grain: stone })
+  const pebbleCoat = dress(models.rocks.pebble_a.material, { snow: .5, anisotropy: 1 })
+  const glacier = dress(models.ice.serac_a.material, { ice: true })
+  const boulders = ['boulder_a', 'boulder_b', 'boulder_c', 'slab_a']
+  const seracs = ['serac_a', 'serac_b', 'serac_c', 'serac_d']
+  const turn = (tilt: number) => new Euler((rng() - .5) * tilt, rng() * Math.PI * 2, (rng() - .5) * tilt)
+  for (let block = 0; block < 17; ++block) {
+    const group = new Group()
+    const start = block === 0 ? -18 : (block - .86) * 120, reach = block === 0 ? 34 : 120
+    const big = new Scatter(), small = new Scatter()
+    const tone = () => new Color().setHSL(.07 + rng() * .03, .06 + rng() * .1, .5 + rng() * .28).multiplyScalar(1.25)
+    // Boulders sit in fields rather than an even sprinkle: one parent, a skirt of broken pieces.
+    for (let i = 0, n = block === 0 ? 7 : 6; i < n; i++) {
+      const s = Math.min(LENGTH[g.route] + 30, start + rng() * reach), q = g.q(s)
+      const side = rng() < .5 ? -1 : 1, span = (g.route === 'free' ? 31 : block === 0 ? 17 : 10) + rng() ** 1.4 * 32
+      if (g.gap(q) > .001) continue
+      const r = .8 + rng() ** 2 * 2.6, x = g.axis(q) + side * span
+      big.put(boulders[Math.floor(rng() * 4)], new Vector3(x, g.terrain(x, q) + r * .12, -q), turn(.5), new Vector3(r * (.8 + rng() * .5), r * (.7 + rng() * .5), r), tone())
+      for (let j = 0; j < 7; j++) {
+        const a = rng() * 6.3, d = r * (1 + rng() * 1.7), px = x + Math.cos(a) * d, pq = q + Math.sin(a) * d, size = r * (.10 + rng() ** 2 * .42)
+        if (g.gap(pq) > .001 || Math.abs(px - g.axis(pq)) < 7) continue
+        big.put(size > .55 ? 'stone_a' : rng() < .5 ? 'stone_b' : 'stone_a', new Vector3(px, g.terrain(px, pq) + size * .15, -pq), turn(1.1), size, tone())
       }
     }
-  }
-  geo.setAttribute('color',new BufferAttribute(new Float32Array(colors),3))
-  return geo
-}
-export function debris(g: Ground, textures: Landscape) {
-  const rng = randomSource(1447)
-  const rock = textures.rock.clone(), ice = textures.ice.clone()
-  rock.colorSpace = ice.colorSpace = SRGBColorSpace
-  rock.needsUpdate = ice.needsUpdate = true
-  const moraine = new MeshStandardMaterial({ map: rock, roughness: .93, vertexColors:true })
-  const glacier = new MeshStandardMaterial({ map: ice, roughness: .47, vertexColors:true })
-  glacier.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      float cap = smoothstep(.64,1.55,vColor.r);
-      diffuseColor.rgb = mix(diffuseColor.rgb * vec3(.68,.85,1.),vec3(.86,.93,1.) *(.65+.35*diffuseColor.b),cap);
-      totalEmissiveRadiance += vec3(.025,.067,.10)*(.28+cap);`)
-  }
-  const root = new Group()
-  const stones = [stone(42,0,false),stone(81,1,false)]
-  const warm = [0xac9380,0x746e63,0xd3c8bb,0xdab393,0xe2ceab]
-  const cold = [0x8296af,0xacb4bc,0xe4eeed,0x8e919b,0xb7aba2]
-  for (let block = 0; block < 9; ++block) {
-    const group = new Group()
-    const start = block === 0 ? -18 : (block - .86) * 120
-    for (let level = 0; level < 3; ++level) {
-      const blue = level === 2
-      if (blue && (block < 2 || block > 5)) continue
-      const count = level === 0 ? (block === 0 ? 435 : 117) : (blue ? 22 : 32)
-      const batch = new InstancedMesh(blue ? stone(15+block, 4, true) : stones[level], blue ? glacier : moraine, count)
-      const matrix = new Matrix4()
-      for (let i = 0; i < count; ++i) {
-        const s = Math.min(LENGTH[g.route] + 38,start + rng() * (block === 0 ? 34 : 120))
-        const q = g.q(s), big = level > 0
-        const side = rng() < .5 ? -1 : 1
-        const span = blue ? 12 + rng()*31 : big ? (block===0 ? 11 + rng()*25 : 8 + rng()**1.5 * 40) : rng()**2 * (block===0 ? 9 : 19) + .24
-        let r = blue ? 2.8+rng()*5.4 : big ? .6 + rng()**2*3.6 : .032 + rng()**3*(.06+span*.10)
-        if (g.route === 'free' && span < 30) r = Math.min(r,.18)
-        if (block===0 && !big && span < 2.1) r *= .5
-        if (g.gap(q) > .001 && span < 29) r = .00001
-        const x = g.axis(q) + side*span
-        const y = g.terrain(x,q)
-        const stretch = blue ? .87+rng()*1.09 : .36+rng()*.66
-        const rot = new Euler(rng()*.48,rng()*Math.PI*2,(rng()-.5)*.46)
-        matrix.compose(new Vector3(x,y-r*.28,-q),new Quaternion().setFromEuler(rot),new Vector3(r*(.6+rng()*.8),r*stretch,r))
-        batch.setMatrixAt(i,matrix)
-        const palette = s < 180 ? warm : cold
-        const color = blue ? new Color(0x9fbfde).lerp(new Color(0xf0ffff),rng()) : new Color(palette[Math.floor(rng()*palette.length)])
-        if(!blue) color.multiplyScalar(1.28 + rng()*.62)
-        batch.setColorAt(i,color)
+    // Above the col the mountain's bones break through: bedded outcrops lined up along the slope.
+    if (block >= 8) for (let i = 0; i < 9; i++) {
+      const s = Math.min(LENGTH[g.route] - 26, start + (i + rng()) / 9 * reach), q = g.q(s), side = i % 2 ? 1 : -1
+      const step = Math.abs(s / LENGTH[g.route] - .885) < .022
+      const span = (g.route === 'free' ? 33 : step ? 6.5 : 11) + rng() ** 1.5 * (step ? 7 : 34), long = 3.2 + rng() * 5.4, face = rng() * .5 - .25
+      for (let j = 0; j < 5; j++) {
+        const size = long * (j ? .34 + rng() * .42 : 1), x = g.axis(q) + side * (span + size * .7 + (rng() - .5) * long * .8), pq = q + (j - 2) * long * .62 + (rng() - .5) * 2
+        if (g.gap(pq) > .001 || Math.abs(x - g.axis(pq)) < 5 + size * .9) continue
+        const drop = g.terrain(x + side * 2, pq) - g.terrain(x - side * 2, pq)
+        big.put(j % 2 ? 'slab_a' : boulders[Math.floor(rng() * 4)], new Vector3(x, g.terrain(x, pq) - size * .10, -pq),
+          new Euler((rng() - .5) * .3, face + (rng() - .5) * .7, side * Math.atan(drop / 4) * .5 + (rng() - .5) * .25), new Vector3(size * (.8 + rng() * .4), size * (.55 + rng() * .5), size * (.9 + rng() * .6)), tone().multiplyScalar(.82))
       }
-      batch.castShadow = level === 1
-      batch.receiveShadow = true
-      group.add(batch)
+    }
+    for (let i = 0, n = block === 0 ? 520 : 150; i < n; i++) {
+      const s = Math.min(LENGTH[g.route] + 30, start + rng() * reach), q = g.q(s), side = rng() < .5 ? -1 : 1
+      const span = .3 + rng() ** 1.7 * (block === 0 ? 12 : 20), size = (.022 + rng() ** 3.2 * (.05 + span * .035)) * (span < 1.6 ? .5 : 1)
+      if (g.gap(q) > .001) continue
+      const x = g.axis(q) + side * span
+      small.put(rng() < .5 ? 'pebble_a' : 'pebble_b', new Vector3(x, g.terrain(x, q) + size * .12, -q), turn(1.4), size, tone())
+    }
+    group.add(big.build(models.rocks, stoneCoat, () => true), small.build(models.rocks, pebbleCoat, () => false))
+    if (block >= 4 && block <= 10) {
+      const ice = new Scatter()
+      for (let i = 0; i < 6; i++) {
+        const s = start + (i + rng()) / 6 * reach, q = g.q(s), side = i % 2 ? 1 : -1
+        const span = (g.route === 'free' ? 32 : 12) + rng() ** 1.3 * 26
+        for (let j = 0; j < 3; j++) {
+          const x = g.axis(q) + side * (span + j * (2.4 + rng() * 2.6)), qq = q + (rng() - .5) * 9, size = (.55 + rng() * .85) * (j ? .72 : 1.12)
+          if (g.gap(qq) > .001 || Math.abs(x - g.axis(qq)) < 8.5 + size * 2) continue
+          ice.put(seracs[Math.floor(rng() * 4)], new Vector3(x, g.terrain(x, qq) - .35 * size, -qq), new Euler((rng() - .5) * .16, rng() * 6.28, (rng() - .5) * .16),
+            new Vector3(size, size * (.8 + rng() * .5), size), new Color('#ffffff').multiplyScalar(.9 + rng() * .2))
+        }
+      }
+      group.add(ice.build(models.ice, glacier, () => true))
     }
     group.userData.begin = start
-    group.userData.end = start + (block === 0 ? 34 : 120)
+    group.userData.end = start + reach
     root.add(group)
   }
+  if (g.route !== 'free') for (const t of CROSSINGS[g.route]) {
+    const walls = crevasse(g, t * DEPTH, models.ice.ice_wall, glacier)
+    walls.userData.begin = walls.userData.end = t * LENGTH[g.route]
+    root.add(walls)
+  }
   return root
+}
+
+/** Sculpted panels bent to follow the lip on both sides of the gap. */
+function crevasse(g: Ground, q: number, panel: Part, material: Part['material']) {
+  const axis = g.axis(q), width = 7, pieces: BufferGeometry[] = []
+  for (const side of [-1, 1]) for (let n = -4; n <= 4; n++) {
+    const geo = panel.geometry.clone(), p = geo.getAttribute('position'), normal = geo.getAttribute('normal')
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getX(i) + n * width, wobble = .55 * noise(u / 6.5, q + side * 9) * Math.min(1, Math.abs(u) / 5)
+      const x = axis + side * u, lip = g.terrain(x, q + side * 8.2)
+      // side = +1 is the far wall. It faces back toward the climber (+z).
+      p.setXYZ(i, x, p.getY(i) + lip - .03, -(q + side * (6.75 + wobble)) + side * p.getZ(i))
+      normal.setXYZ(i, side * normal.getX(i), normal.getY(i), side * normal.getZ(i))
+    }
+    pieces.push(geo)
+  }
+  // Mirroring x and z together is a half turn, so winding stays correct for both sides.
+  const merged = mergeGeometries(pieces)!
+  pieces.forEach(p => p.dispose())
+  const mesh = new Mesh(merged, material)
+  mesh.receiveShadow = true
+  return mesh
 }
 
 // Individual heel and toe impressions follow the actual surface, including the trail bend.
@@ -120,7 +153,7 @@ export function tracks(g: Ground) {
     }
   }
   return new Mesh(rawGeometry(vertices,indices),new MeshBasicMaterial({
-    color:'#28486d',transparent:true,opacity:.32,side:DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2,
+    color:'#1b3557',transparent:true,opacity:.34,side:DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2,
   }))
 }
 

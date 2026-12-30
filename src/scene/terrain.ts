@@ -1,6 +1,7 @@
 import {
-  Box3, BufferAttribute, BufferGeometry, DataTexture, Group, Mesh, RepeatWrapping, ShaderMaterial,
-  Sphere, TextureLoader, Vector3, LinearFilter, LinearMipmapLinearFilter, RGBAFormat,
+  Box3, BufferAttribute, BufferGeometry, ClampToEdgeWrapping, Group, Mesh, RepeatWrapping, ShaderMaterial,
+  Sphere, TextureLoader, Vector3,
+  SRGBColorSpace, UniformsLib, UniformsUtils,
 } from 'three'
 import { type Air, skyCommon } from './sky.ts'
 import { Ground, DEPTH } from './ground.ts'
@@ -11,46 +12,32 @@ const loader = new TextureLoader()
 async function mat(name: string) {
   const texture = await loader.loadAsync('./art/' + name + '.webp')
   texture.wrapS = texture.wrapT = RepeatWrapping
-  texture.anisotropy = 4
+  texture.anisotropy = 8
+  if (name.startsWith('massif')) { texture.wrapS = texture.wrapT = ClampToEdgeWrapping; texture.flipY = false }
+  else if (name !== 'shell') texture.colorSpace = SRGBColorSpace
   return texture
 }
-function mountainNormals(h:Uint16Array){
-  const data=new Uint8Array(h.length*4)
-  for(let r=0;r<GRID;r++)for(let c=0;c<GRID;c++){
-    const i=r*GRID+c
-    const x=(h[c?i-1:i]-h[c===GRID-1?i:i+1])/(CELL*64)
-    const z=(h[r===GRID-1?i:i+GRID]-h[r?i-GRID:i])/(CELL*64)
-    const mag=127.49/Math.sqrt(x*x+z*z+1)
-    data[4*i]=128+x*mag
-    data[4*i+1]=128+mag
-    data[4*i+2]=128+z*mag
-    data[4*i+3]=255
-  }
-  const tex=new DataTexture(data,GRID,GRID,RGBAFormat)
-  tex.generateMipmaps=true
-  tex.minFilter=LinearMipmapLinearFilter
-  tex.magFilter=LinearFilter
-  tex.needsUpdate=true
-  return tex
-}
 export async function mountains() {
-  const [data, rock, snow, ice, dirt, shell] = await Promise.all([
+  const [data, rock, snow, ice, dirt, shell, relief, open] = await Promise.all([
     fetch('./art/massif.bin').then(r => {
       if (!r.ok) throw Error('无法读取地形')
       return r.arrayBuffer()
     }),
-    mat('gneiss'), mat('firn'), mat('ice'), mat('moraine'), mat('shell'),
+    mat('gneiss'), mat('firn'), mat('ice'), mat('moraine'), mat('shell'), mat('massif'), mat('massif-open'),
   ])
   const map=new Uint16Array(data)
-  return { map, rock, snow, ice, dirt, shell, reliefNormal:mountainNormals(map) }
+  return { map, rock, snow, ice, dirt, shell, relief, open }
 }
 export type Landscape = Awaited<ReturnType<typeof mountains>>
 
 function surfaceShader(air: Air, textures: Landscape) {
   return new ShaderMaterial({
-    uniforms: { ...air, rock: { value: textures.rock }, snow: { value: textures.snow },
-      ice: { value: textures.ice }, dirt: { value: textures.dirt }, reliefNormal:{value:textures.reliefNormal} },
+    lights: true,
+    uniforms: { ...UniformsUtils.clone(UniformsLib.lights), ...air, rock: { value: textures.rock }, snow: { value: textures.snow },
+      ice: { value: textures.ice }, dirt: { value: textures.dirt }, relief: { value: textures.relief }, open: { value: textures.open } },
     vertexShader: `
+      #include <common>
+      #include <shadowmap_pars_vertex>
       attribute vec4 detail;
       varying vec3 world, slope;
       attribute float wild;
@@ -59,101 +46,173 @@ function surfaceShader(air: Air, textures: Landscape) {
       void main(){
         world = position; slope = normal; site = detail;
         natural = wild;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        vec3 transformedNormal = normalMatrix * normal;
+        vec4 worldPosition = vec4(position, 1.);
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+        #include <shadowmap_vertex>
       }
     `,
-    fragmentShader: skyCommon + `
-      uniform sampler2D snow, rock, ice, dirt, reliefNormal;
+    fragmentShader: `
+      #include <common>
+      #include <packing>
+      #include <lights_pars_begin>
+      #include <shadowmap_pars_fragment>
+      #include <shadowmask_pars_fragment>
+    ` + skyCommon + `
+      uniform sampler2D snow, rock, ice, dirt, relief, open;
       varying float natural;
       varying vec3 world, slope;
       varying vec4 site;
       uniform vec3 head;
       uniform float lamp, cloudsBelow;
       vec3 valleyCloud(vec3 rgb, vec3 v, float distanceToSurface){
-        if(cloudsBelow<.01 || v.y>-.052 || world.y>325.)return rgb;
-        float a=(cameraPosition.y-303.)/-v.y;
-        float b=min(distanceToSurface,(cameraPosition.y-166.)/-v.y);
+        if(cloudsBelow<.01 || v.y>-.052 || world.y>650.)return rgb;
+        float a=(cameraPosition.y-606.)/-v.y;
+        float b=min(distanceToSurface,(cameraPosition.y-332.)/-v.y);
         if(b<=a)return rgb;
         vec3 vapor=vec3(0.);
         float transmission=1.;
         for(int i=0; i<6; i++){
           vec3 p=cameraPosition+v*mix(a,b,(float(i)+.5)/6.);
-          vec2 uv=(p.xz+vec2(clock*1.72,0.))*.0017;
-          float broad=texture2D(cloud,uv+vec2(.0003*p.y,.0)).r;
+          vec2 uv=(p.xz+vec2(clock*1.72,0.))*.00085;
+          float broad=texture2D(cloud,uv+vec2(.00015*p.y,.0)).r;
           float cotton=texture2D(cloud,uv*3.79+vec2(0.,.0011*p.y)).r;
-          float ice=texture2D(cloud,uv*8.8+vec2(.12,.0006*p.y)).r;
-          float field=.68*broad+.21*cotton+.11*ice;
-          float height=smoothstep(164.,218.,p.y)*(1.-smoothstep(210.,304.,p.y));
+          float wisp=texture2D(cloud,uv*8.8+vec2(.12,.0006*p.y)).r;
+          float field=.68*broad+.21*cotton+.11*wisp;
+          float height=smoothstep(328.,436.,p.y)*(1.-smoothstep(420.,608.,p.y));
           float alpha=smoothstep(.29,.72,field*height+.048*storm)*.65;
-          float shine=smoothstep(184.,267.,p.y);
-          vec3 tint=mix(vec3(.523,.653,.798),vec3(1.,.967,.879),shine);
+          float shine=smoothstep(368.,534.,p.y);
+          vec3 tint=mix(vec3(.20,.29,.46),mix(vec3(.86,.84,.82),vec3(1.,.66,.46),warmth),shine);
           vapor+=tint*transmission*alpha*(.8+.31*field);
           transmission*=1.-alpha;
         }
         return mix(rgb,rgb*transmission+vapor*lightLevel,cloudsBelow);
       }
+      float lum(vec3 c){ return dot(c,vec3(.3,.55,.15)); }
+      // Surface height read from the material itself gives every pebble and wind crust a lit side.
+      vec3 bump(sampler2D map, vec2 uv, float strength, vec3 n, float base){
+        float e=.0024;
+        float hx=lum(texture2D(map,uv+vec2(e,0.)).rgb)-base, hz=lum(texture2D(map,uv+vec2(0.,e)).rgb)-base;
+        return normalize(n-strength*vec3(hx,0.,hz));
+      }
       void main() {
         vec3 eye = world - cameraPosition;
         float dist = length(eye);
         vec3 v = eye / dist;
-        vec3 N = normalize(slope);
-        vec2 mountainUV=(vec2(world.x,-world.z)-vec2(${WEST}.0,${BEHIND}.0)+${CELL*.5})/${GRID*CELL};
-        vec3 ridgeN=texture2D(reliefNormal,mountainUV).rgb*2.-1.;
-        N=normalize(mix(N,ridgeN,.94*natural));
-        vec3 flatN = normalize(cross(dFdx(world),dFdy(world)));
-        N = normalize(mix(N, flatN, mix(.06,.31,smoothstep(.7,.95,1.-N.y))));
-        float farMix = smoothstep(28.,490.,dist);
+        vec3 smoothN = normalize(slope), N = smoothN;
+        vec2 mountainUV=(vec2(world.x,-world.z)-vec2(${WEST}.0,${BEHIND}.0))/${((GRID-1)*CELL).toFixed(1)};
+        vec3 baked=texture2D(relief,mountainUV).rgb;
+        vec2 lean=baked.rg*2.-1.;
+        vec3 ridgeN=vec3(lean.x,sqrt(max(.02,1.-dot(lean,lean))),lean.y);
+        float sky=mix(1.,texture2D(open,mountainUV).r,natural);
+        N=normalize(mix(N,ridgeN,.96*natural));
+        float near = 1.-smoothstep(16.,75.,dist);
+        float farMix = smoothstep(40.,800.,dist);
         vec2 planar = world.xz;
         vec2 cliff = vec2(world.x + world.z*.54, world.y*.93 - world.z*.27 + world.x*.14);
         float grain = texture2D(cloud,planar*.0046).r;
         float small = texture2D(cloud,cliff*.030).r;
-        float moraine = (1.-smoothstep(38.,46.,world.y+grain*31.+small*18.));
-        float wall = 1.-smoothstep(.25,.82,N.y);
-        vec3 stone = texture2D(rock,cliff*.052+grain*.055).rgb;
-        vec3 grit = texture2D(dirt,planar*.22 + wall*.15*cliff).rgb;
-        vec3 shelf = texture2D(ice,vec2(world.x*.8+world.z*.34,world.y-world.z*.18)*.095).rgb;
-        vec3 crust = texture2D(snow,planar*.143).rgb;
-        float rockStrata = texture2D(rock,cliff*.0085).r;
-        float gritShade = dot(grit,vec3(.4,.45,.15));
-        float tex = stone.r*.39 + rockStrata*.35 + small*.26;
-        float grooves = .5+.5*sin((world.y+.28*world.x-.12*world.z)*.69+grain*3.);
-        float shelfAmount = smoothstep(.34,.74,site.g)*smoothstep(.20,.65,1.-N.y+small*.2);
-        float snowLine = .67 + .3*(.5-grain) + .32*(.48-tex) + .21*(.5-small) + .07*grooves;
-        float cover = smoothstep(snowLine-.082,snowLine+.065,N.y+.1*site.b+.06*max(0.,N.x)-.19*moraine);
-        cover *= (1.-moraine*.99);
+        float patches = texture2D(cloud,planar*.021+.13).r*.62+texture2D(cloud,planar*.083).r*.38;
+        float moraine = (1.-smoothstep(56.,72.,world.y+grain*31.+small*18.))*(1.-natural);
+        vec3 axisW = pow(abs(smoothN),vec3(3.)); axisW /= axisW.x+axisW.y+axisW.z;
+        vec3 stone = texture2D(rock,world.zy*.052+grain*.055).rgb*axisW.x+texture2D(rock,world.xy*.052+.4).rgb*axisW.z+texture2D(rock,planar*.052).rgb*axisW.y;
+        stone = mix(stone,texture2D(rock,cliff*.0134+.31).rgb,.30+.45*farMix);
+        vec2 dirtUV = planar*.29;
+        vec3 grit = texture2D(dirt,dirtUV).rgb;
+        grit = mix(grit,texture2D(dirt,planar*.071+.37).rgb,.38);
+        vec2 crustUV = planar*.143+vec2(grain*.09,0.);
+        vec3 crust = texture2D(snow,crustUV).rgb;
+        // Close up, a second octave of the same rock carries the grain.
+        if(near>.01){ vec3 fine=texture2D(rock,world.zy*.37).rgb*axisW.x+texture2D(rock,world.xy*.37).rgb*axisW.z+texture2D(rock,planar*.37).rgb*axisW.y; stone*=mix(vec3(1.),fine/.30,near*.62); }
+        float rockStrata = lum(texture2D(rock,cliff*.0085).rgb)*1.9;
+        float gritShade = lum(grit);
+        float tex = lum(stone)*1.1 + rockStrata*.30 + small*.24;
+        // Rock shows on steep, wind-scoured faces. Snow holds in the gullies and on benches.
+        float strata = sin((world.y+.28*world.x-.12*world.z)*.33+grain*7.+small*2.);
+        float snowLine = .69 - .13*smoothstep(560.,900.,world.y) + .28*(.5-grain) + .30*(.46-tex) + .24*(.5-small) + .055*strata;
+        float hollow = (1.-site.a)*.12 + near*(lum(stone)-.30)*-.55;
+        float cover = smoothstep(snowLine-.055,snowLine+.045,N.y+.1*site.b+hollow-.10*moraine);
+        float grainy = .30*(.46-tex)+.16*(.5-small)+.10*(.5-grain);
+        cover = mix(cover, smoothstep(.40,.62,baked.b+grainy*(1.-.5*farMix)), natural);
+        // Wind packs the summit ridge into one continuous crest.
+        cover = max(cover, smoothstep(990.,1030.,world.y+9.*(patches-.5)+7.*(small-.5))*.97);
         cover = mix(cover, .91, site.b*(1.-moraine)*.68);
-        cover *= 1.-moraine*site.b;
-        vec3 rockBase = mix(stone,vec3(.41,.375,.344)*(.2+1.8*rockStrata),.42);
-        rockBase *= .59 + .75*tex + .065*grooves;
-        rockBase = mix(rockBase,grit*vec3(.77,.72,.62),moraine*smoothstep(.34,.81,N.y));
-        rockBase = mix(rockBase,shelf*vec3(.8,.92,1.),shelfAmount);
-        vec3 snowBase = crust * (.80+.21*grain+.07*small);
-        float trace = site.b*(.24+gritShade);
-        snowBase *= 1.-.125*trace*(1.-farMix);
-        vec3 albedo = mix(rockBase,snowBase,cover);
-        float incidence = dot(N,sun);
-        float direct = smoothstep(-.06,.7,incidence) * site.r;
-        float occlusion = clamp(site.a,.37,1.);
-        vec3 shade = mix(vec3(.14,.19,.33),vec3(.46,.61,.81),.4+.6*N.y);
-        shade *= mix(.79,1.,occlusion);
-        vec3 rim = mix(vec3(.61,.54,.45),vec3(.83,.49,.245),warmth);
-        vec3 lit = shade + rim*direct*(1.-storm*.85);
-        float alpine = smoothstep(312.,520.,world.y);
-        lit *= mix(vec3(.96,.99,1.02),vec3(1.17,.97,.84),warmth*alpine*direct);
-        lit *= mix(.42,1.,lightLevel);
-        vec3 color = albedo*lit;
-        float rimIce = pow(1.-max(0.,dot(N,-v)),3.) * shelfAmount;
-        color += vec3(.085,.145,.2)*rimIce;
-        color += vec3(.02,.032,.064)*(1.-cover);
-        float dust = texture2D(cloud,world.xz*.00115+vec2(clock*.00074,0.)).r;
-        float cloudBand = smoothstep(.38,.66,dust)*(1.-smoothstep(20.,96.,abs(world.y-147.-dust*41.)))*smoothstep(94.,600.,dist);
+        float thaw = smoothstep(.545,.625,patches+.16*(.5-gritShade*2.)-.05*site.b);
+        cover = mix(cover,thaw*.94,moraine);
+        vec3 iceWall = texture2D(ice,vec2(world.x*.8+world.z*.34,world.y-world.z*.18)*.095).rgb;
+        float shelfAmount = smoothstep(.55,.9,site.g)*smoothstep(.24,.62,1.-N.y+small*.12);
+        vec3 rockBase = stone*mix(vec3(.80,.70,.62),vec3(1.12,.98,.88),clamp(rockStrata*1.25,0.,1.));
+        // Far faces read as cool slate with paler limestone beds, not sand.
+        float bedding = smoothstep(.2,.9,sin((world.y+.16*world.x+.10*world.z)*.045+grain*3.));
+        rockBase = mix(rockBase,vec3(lum(stone))*mix(vec3(.60,.64,.74),vec3(.98,.86,.70),bedding*.75),max(natural,smoothstep(150.,330.,world.y))*.82);
+        // The Yellow Band: one pale ochre belt around the upper mountain.
+        float band = smoothstep(770.,800.,world.y+34.*(grain-.5)+.05*world.x)*(1.-smoothstep(860.,884.,world.y+34.*(grain-.5)+.05*world.x));
+        rockBase = mix(rockBase,vec3(lum(rockBase))*vec3(1.62,1.24,.74),band*.72);
+        rockBase *= .62+.95*tex;
+        // Gentle ground up high is frost-shattered scree, not bare slab.
+        rockBase = mix(rockBase,(vec3(gritShade)*.8+grit*.35)*vec3(1.02,1.02,1.06),(1.-natural)*(1.-moraine)*smoothstep(.70,.84,smoothN.y)*.85);
+        rockBase = mix(rockBase,grit*vec3(.92,.80,.70),moraine*smoothstep(.34,.81,N.y));
+        rockBase = mix(rockBase,mix(vec3(lum(iceWall)),iceWall,.45)*vec3(.80,.95,1.05),shelfAmount);
+        float powder = .84+.10*grain+.05*small;
+        vec3 snowBase = mix(vec3(.80,.84,.89),crust*1.22,.42)*powder;
+        snowBase *= 1.-.16*site.b*(.3+gritShade*2.)*(1.-farMix);
+        // Dirt and stones stay wet and dark where snow is melting around them.
+        float rim = cover*(1.-cover)*4.*moraine;
+        vec3 albedo = mix(rockBase*(1.-.34*rim),snowBase,cover);
+        if(near>.01){
+          vec3 bumpy = cover>.5 ? bump(snow,crustUV,3.4*near,N,lum(crust)) : bump(dirt,dirtUV,5.2*near*max(moraine,smoothstep(.70,.84,smoothN.y)),N,lum(texture2D(dirt,dirtUV).rgb));
+          float ripple = sin(planar.x*2.1+planar.y*3.4+grain*26.+small*9.)*.045*cover*(1.-moraine);
+          N = normalize(bumpy+vec3(ripple,0.,ripple*.6)*near);
+        }
+        if(farMix>.0) N = normalize(mix(N,N+(vec3(stone.r,stone.g,small)-vec3(.22,.20,.5))*vec3(.7,.2,.35),(1.-cover)*farMix*.6));
+        // Broken beds and joints: the rock's own relief, taken in world metres so it never stretches.
+        if(cover<.98){
+          float bed = world.y*.44+world.x*.10-world.z*.07+grain*9.+small*4.5+patches*3.;
+          float ledge = smoothstep(.0,.24,fract(bed))-smoothstep(.80,1.,fract(bed));
+          float bed2 = bed*3.7+small*4.;
+          float crag = lum(stone)*1.15+ledge*.42*(1.-smoothstep(60.,420.,dist))+.13*smoothstep(.0,.3,fract(bed2))*near;
+          vec3 px=dFdx(world), py=dFdy(world), r1=cross(py,N), r2=cross(N,px);
+          float det=dot(px,r1), lift=(1.-cover)*(1.-moraine*.8)*(.55+dist*.006);
+          vec3 grad=sign(det)*(clamp(dFdx(crag),-.35,.35)*r1+clamp(dFdy(crag),-.35,.35)*r2)*lift;
+          N=normalize(abs(det)*N-grad);
+          albedo*=mix(1.,.92+.30*ledge,(1.-cover)*(1.-moraine)*(1.-smoothstep(60.,420.,dist)));
+        }
+        float shaded = mix(1.,getShadowMask(),1.-smoothstep(16.,20.,dist*.62));
+        float ndl = dot(N,sun);
+        float direct = max(0.,ndl)*site.r*shaded*mix(1.,smoothstep(.12,.62,sky),natural);
+        // Light bleeds a little way into snow past the terminator.
+        direct += cover*.075*smoothstep(-.32,.22,ndl)*(1.-smoothstep(.22,.6,ndl))*site.r*shaded;
+        float high = smoothstep(260.,860.,world.y)*natural;
+        vec3 sunLight = sunTint()*mix(vec3(1.),vec3(1.75,1.02,.40),high*warmth)*mix(1.62,1.72,warmth)*lightLevel*(1.-storm*.94);
+        float occlusion = clamp(site.a,.34,1.)*mix(.80,1.,shaded)*sky;
+        vec3 skyLight = mix(vec3(.215,.315,.50),vec3(.235,.255,.425),warmth);
+        skyLight = mix(skyLight,vec3(.17,.25,.50),natural*warmth*(1.-storm)*.8);
+        skyLight = mix(skyLight,vec3(.36,.41,.48),storm*.9);
+        vec3 sideGlow = horizon(normalize(vec3(N.x,.08,N.z)+1e-4))*.30;
+        vec3 ambient = (skyLight*(.52+.48*N.y)+sideGlow*(1.-.55*N.y)+vec3(.05,.052,.066)*(1.-N.y))*occlusion*lightLevel;
+        vec3 color = albedo*(sunLight*direct+ambient);
+        // Grazing snow sparkle, only where crystals are resolvable.
+        if(near>.01&&cover>.5){
+          vec2 cell=floor(planar*95.); float h=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
+          vec3 facet=normalize(N+(vec3(h,fract(h*57.3),fract(h*131.7))-.5)*1.5);
+          color += sunTint()*pow(max(0.,dot(reflect(v,facet),sun)),60.)*2.4*direct*near;
+          color += sunTint()*pow(max(0.,dot(reflect(v,N),sun)),14.)*.10*direct;
+        }
+        color += vec3(.03,.06,.08)*shelfAmount*(.4+pow(1.-max(0.,dot(N,-v)),2.));
+        color += vec3(.95,.90,.74)*1.5*lamp*smoothstep(.905,.992,dot(v,head))*(1.-smoothstep(2.,26.,dist))*albedo;
+        // Aerial perspective: blue scatter first, then the lit horizon.
         float fog = 1.-exp(-haze*dist);
-        fog = mix(fog,1.,smoothstep(1520.,2220.,dist));
-        color = mix(color,horizon(v)*vec3(.86,.93,1.),clamp(fog + .25*cloudBand,0.,1.));
+        fog = mix(fog,1.,smoothstep(3040.,4440.,dist*(haze<.00005?.62:1.)));
+        // Beyond the surveyed square there is only air.
+        vec2 border = min(mountainUV,1.-mountainUV); fog = max(fog,1.-smoothstep(.004,.03,min(border.x,border.y)));
+        vec3 air = mix(horizon(v),skyColor(vec3(v.x,.24,v.z)),.42*(1.-storm)*(1.-fog));
+        float dust = texture2D(cloud,world.xz*.0006+vec2(clock*.00074,0.)).r;
+        float cloudBand = smoothstep(.42,.68,dust)*(1.-smoothstep(14.,72.,abs(world.y-264.-dust*82.)*.5))*smoothstep(360.,1500.,dist)*.20;
+        color = mix(color,air,clamp(fog + cloudBand,0.,1.));
         color = valleyCloud(color,v,dist);
-        color += vec3(.35,.34,.255)*lamp*smoothstep(.914,.993,dot(v,head))*(1.-smoothstep(2.,24.,dist))*(.55+albedo*.45);
-        color = (color-.38)*1.095+.38;
         gl_FragColor = vec4(color,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   })
@@ -161,16 +220,16 @@ function surfaceShader(air: Air, textures: Landscape) {
 
 function samples(route: Route) {
   const columns: number[] = [0]
-  for (let x = 0.8; x < 2050;) {
+  for (let x = 0.8; x < 4100;) {
     columns.push(x)
-    x += x < 7 ? 0.85 : x < 32 ? 1.85 : x < 94 ? 3.9 : x < 368 ? 6.3 : Math.min(30, x * 0.027)
+    x += x < 7 ? 0.85 : x < 32 ? 1.85 : x < 94 ? 3.9 : x < 260 ? 6.3 : Math.min(58, x * 0.0265)
   }
   columns.unshift(...columns.slice(1).reverse().map(v => -v))
   const rows: number[] = []
-  for (let q = -1280; q < 2240;) {
+  for (let q = -2560; q < 4480;) {
     rows.push(q)
     const far = Math.max(0, -q, q - DEPTH)
-    const stride = far > 135 ? Math.min(24, 4.2 + far * .023) : far > 40 ? 3.1 : 1.85
+    const stride = far > 135 ? Math.min(46, 4.2 + far * .023) : far > 40 ? 3.1 : 2.35
     q += stride
   }
   // Dense edges keep each crevasse lip sharp even at a shallow angle.
@@ -190,27 +249,28 @@ export function buildMountain(g: Ground, air: Air, terrain: Landscape) {
   const details = new Float32Array(w * h * 4)
   const wild = new Float32Array(w*h)
   const sun = air.sun.value
-  const stack = [8, 20, 42, 76, 122, 197, 310]
+  const flatSun = Math.hypot(sun.x, sun.z), tilt = sun.y / flatSun
+  const stack = [8, 20, 44, 90, 170, 310, 560, 960, 1500]
   const group = new Group()
   group.name = '冰川与山脊'
   for (let j = 0; j < h; j++) {
     const q = rows[j]
     const center = g.axis(q)
     const gap = g.gap(q)
-    const glacier = smooth(36, 120, q) * (1 - smooth(320, 520, q))
+    const glacier = smooth(150, 280, q) * (1 - smooth(640, 1000, q))
     for (let i = 0; i < w; i++) {
       const index = j * w + i, k = index * 3, l = index * 4
       const dx = columns[i], x = center + dx, y = g.terrain(x, q)
-      wild[index]=smooth(22,90,Math.hypot(dx,Math.max(-q-18,0,q-DEPTH)))
+      wild[index]=smooth(40,165,Math.hypot(dx,Math.max(-q-18,0,q-DEPTH)))
       positions[k] = x; positions[k + 1] = y; positions[k + 2] = -q
       let horizon = -1
       for (const range of stack) {
-        const u = x + sun.x * range
-        const v = q - sun.z * range
-        const sample = Math.abs(dx) < 110 && range < 122 ? g.terrain(u, v) : g.relief(u, v)
+        const u = x + sun.x / flatSun * range
+        const v = q - sun.z / flatSun * range
+        const sample = Math.abs(dx) < 190 && range < 180 ? g.terrain(u, v) : g.relief(u, v)
         horizon = Math.max(horizon, (sample - y) / range)
       }
-      const exposed = 1 - smooth(sun.y - .11, sun.y + .035, horizon)
+      const exposed = 1 - smooth(tilt - .07, tilt + .03, horizon)
       const cliff = Math.max(gap * (1 - smooth(14, 40, Math.abs(dx))), glacier * (0.65 + noise(x / 26, q / 19) * 0.55))
       details[l] = exposed
       details[l + 1] = cliff
@@ -264,6 +324,7 @@ export function buildMountain(g: Ground, air: Air, terrain: Landscape) {
       geometry.boundingBox = box
       geometry.boundingSphere = box.getBoundingSphere(new Sphere())
       const patch = new Mesh(geometry, material)
+      patch.receiveShadow = true
       group.add(patch)
     }
   }
