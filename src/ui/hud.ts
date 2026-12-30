@@ -95,7 +95,9 @@ export function renderHud(run:Trek,view:View,input:Input,lesson=-1){
   bar('progress',p.returning?1-p.s/lengthOf(c):p.s/lengthOf(c))
   const seconds=c.mission==='recovery'?Math.max(0,RESCUE_TIME-p.time):p.time
   setText('clock',mmss(seconds),c.mission==='recovery'&&seconds<20)
-  const name=c.fog?'白雾':weather.squall>.45?'暴风雪':weather.squall>.12?'阵雪':weather.wind>45?'高空风':c.mission==='recovery'?(p.time>RESCUE_TIME*.55?'暴风雪逼近':'天色转阴'):Math.cos(p.time*.011)>.1?'日照金山':'晴'
+  // The sky holds clear over the first camp, so the readout names what is actually overhead.
+  const squall=weather.squall*Math.min(1,Math.max(0,(p.s-13)/50))
+  const name=c.fog?'白雾':squall>.45?'暴风雪':squall>.12?'阵雪':weather.wind>45?'高空风':c.mission==='recovery'?(p.time>RESCUE_TIME*.55?'暴风雪逼近':'天色转阴'):Math.cos(p.time*.011)>.1?'日照金山':'晴'
   setText('conditions',name+'　'+Math.round(weather.temp)+'°C　'+Math.round(weather.wind)+' km/h')
   const relay=run.relay, slot=byId('relay')
   if(slot){
