@@ -74,11 +74,11 @@ export function dress(base: MeshStandardMaterial, { tint, snow = 0, ice = false,
       vec3 vein=texture2D(stoneGrain,groundPos.zy*.21).rgb*face.x+texture2D(stoneGrain,groundPos.xy*.21).rgb*face.z+texture2D(stoneGrain,groundPos.xz*.21).rgb*face.y;
       vec3 fleck=texture2D(stoneGrain,groundPos.zy*.83+.3).rgb*face.x+texture2D(stoneGrain,groundPos.xy*.83+.3).rgb*face.z+texture2D(stoneGrain,groundPos.xz*.83+.3).rgb*face.y;
       float rough=dot(vein,vec3(.33))*.62+dot(fleck,vec3(.33))*.38;
-      float value=dot(diffuseColor.rgb,vec3(.3,.55,.15));
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(value)*vec3(.93,.98,1.08),.66)*clamp(.30+rough*2.7,.45,1.75);
+      ${ice ? 'diffuseColor.rgb*=clamp(.42+rough*1.05,.55,1.3);' : `float value=dot(diffuseColor.rgb,vec3(.3,.55,.15));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(value)*vec3(.93,.98,1.08),.66)*clamp(.30+rough*2.7,.45,1.75);`}
       vec3 gx=dFdx(-vViewPosition), gy=dFdy(-vViewPosition), rx=cross(gy,normal), ry=cross(normal,gx);
       float area=dot(gx,rx);
-      normal=normalize(abs(area)*normal-sign(area)*(clamp(dFdx(rough),-.2,.2)*rx+clamp(dFdy(rough),-.2,.2)*ry)*.34);` : ''}
+      normal=normalize(abs(area)*normal-sign(area)*(clamp(dFdx(rough),-.2,.2)*rx+clamp(dFdy(rough),-.2,.2)*ry)*${ice ? '.11' : '.34'});` : ''}
       ${snow > 0 ? `
       float speck=fract(sin(dot(floor(groundPos.xz*7.),vec2(12.98,78.23)))*43758.5)*.05;
       float drift=sin(groundPos.x*2.3+groundPos.z*1.1)*.5+sin(groundPos.z*3.7-groundPos.x*.9+groundPos.y*2.)*.5;

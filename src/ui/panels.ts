@@ -15,18 +15,19 @@ import { SIGNALS } from '../../shared/wire.ts'
 export type Panel='safety'|'route'|'drills'|'detail'|'settings'|'board'|'saves'|'help'|'confirm'|'pause'|'bag'|'flow'|'watch'|'guide'|'journal'|'camp'|'team'|'join'|'room'|'leave'|'overwrite'|'warning'|'album'|'remove-shot'|'log'|'archive'|'relic'|'task'|'daily'
 export interface Preferences {
   mute:boolean; quality:Quality; controls:'auto'|'touch'|'keys'; motion:boolean; reduced:boolean;
-  skipFlight:boolean; handson:boolean; learned:boolean; sensitivity:number; camera:'eyes'|'follow'; safety:boolean
+  volume:number; music:number; breath:boolean; blur:boolean; skipFlight:boolean; handson:boolean; learned:boolean; sensitivity:number; camera:'eyes'|'follow'; safety:boolean
 }
-export const defaults:Preferences={mute:false,quality:'auto',controls:'auto',motion:false,reduced:false,skipFlight:false,handson:true,learned:false,sensitivity:1,camera:'eyes',safety:false}
+export const defaults:Preferences={mute:false,volume:.8,music:.6,breath:true,blur:true,quality:'auto',controls:'auto',motion:false,reduced:false,skipFlight:false,handson:true,learned:false,sensitivity:1,camera:'eyes',safety:false}
 export function loadOptions():Preferences {
   try {
     const saved=JSON.parse(localStorage.getItem('snowline_options')??'null')
     const p={...defaults}
     if(!saved||typeof saved!=='object')return p
-    for(const key of ['mute','skipFlight','reduced','safety','handson','learned'] as const)if(typeof saved[key]==='boolean')p[key]=saved[key]
+    for(const key of ['mute','skipFlight','reduced','safety','handson','learned','breath','blur'] as const)if(typeof saved[key]==='boolean')p[key]=saved[key]
     if(['auto','cinematic','balanced','economy'].includes(saved.quality))p.quality=saved.quality
     if(['auto','touch','keys'].includes(saved.controls))p.controls=saved.controls
     if(['eyes','follow'].includes(saved.camera))p.camera=saved.camera
+    for(const key of ['volume','music'] as const)if(Number.isFinite(saved[key])&&saved[key]>=0&&saved[key]<=1)p[key]=saved[key]
     if([.7,1,1.4].includes(saved.sensitivity))p.sensitivity=saved.sensitivity
     return p
   } catch{return {...defaults}}
@@ -44,6 +45,11 @@ function choices(label:string,values:string){
 function toggle(command:string,name:string,on:boolean) {
   return `<button data-cmd="${command}" class="toggle" role="switch" aria-checked="${on}"><span>${name}</span><i></i></button>`
 }
+function slider(name:string,key:string,value:number){
+  const n=Math.round(value*100)
+  return `<label class="pref"><b>${name}</b><input type="range" min="0" max="100" step="5" value="${n}" data-range="${key}" style="--n:${n}%"><output>${n}</output></label>`
+}
+const group=(name:string)=>`<h3 class="group">${name}</h3>`
 export function safety(start:boolean){
   return panel('出发须知',`<div class="safety-graphic">${icon('ridge',52)}<b>5200</b>${icon('arrow')}<b>8848.86</b>${icon('arrow')}${icon('tent',34)}</div>
     <h3>攀上峰顶，安全回营</h3><p>沿红色路旗向前。冰隙前抓绳，血氧下降时调高供氧。登顶后会自动转身，返回北坳 C1 才算完成。</p>
@@ -85,12 +91,15 @@ export function settings(p:Preferences,container:boolean,inGame:boolean){
   const q={auto:'自动',economy:'节能',balanced:'均衡',cinematic:'精细'}
   const m={auto:'自动',touch:'触屏',keys:'键鼠'}
   return panel('设置',[
-    choices('画质',Object.entries(q).map(([k,v])=>select('quality:'+k,v,p.quality===k)).join('')),
-    choices('操作',Object.entries(m).map(([k,v])=>select('controls:'+k,v,p.controls===k)).join('')),
+    group('画面'),choices('画质',Object.entries(q).map(([k,v])=>select('quality:'+k,v,p.quality===k)).join('')),
+    toggle('blur','动态模糊',p.blur),toggle('reduced','减少镜头晃动',p.reduced),toggle('skip-flight','跳过进场动画',p.skipFlight),
+    document.fullscreenEnabled&&!container?toggle('fullscreen','全屏',!!document.fullscreenElement):'',
+    group('声音'),toggle('mute','游戏声音',!p.mute),slider('主音量','volume',p.volume),slider('音乐','music',p.music),toggle('breath','面罩呼吸声',p.breath),
+    group('操作'),
+    choices('方式',Object.entries(m).map(([k,v])=>select('controls:'+k,v,p.controls===k)).join('')),
     choices('灵敏度',[.7,1,1.4].map((v,i)=>select('sensitivity:'+v,['平稳','标准','灵敏'][i],v===p.sensitivity)).join('')),
-    toggle('mute','游戏声音',!p.mute),toggle('motion','陀螺仪环视',p.motion),
+    toggle('motion','陀螺仪环视',p.motion),
     toggle('handson','亲手操作保温壶、帐篷和电台',p.handson),
-    toggle('reduced','减少镜头晃动',p.reduced),toggle('skip-flight','跳过进场动画',p.skipFlight),
     container?choices('屏幕方向',btn('orient:auto','自动')+btn('orient:portrait','竖屏')+btn('orient:landscape','横屏')):'',
     inGame?row('lock','锁定鼠标','按 Esc 释放，也可直接拖动环顾。','focus'):'',
     row('help','操作说明','键盘、鼠标与多点触控','help'),
@@ -114,7 +123,7 @@ export function saves(j:Journal,inGame:boolean,canSave:boolean,hosted:boolean){
 }
 
 export function boardPanel(j:Journal,slot:Board){
-  const data=BOARDS.map((s,i)=>select('board:'+(i+1),s,i+1===slot)).join('')
+  const data=BOARDS.map((s,i)=>select('board:'+(i+1),s.slice(0,2)+'<span class="wide-only">'+s.slice(2)+'</span>',i+1===slot)).join('')
   const score=slot===3?j.today():j.best(slot)
   const best=score&&(slot!==3||score.date===beijingDay())?num(score.score)+' 分':'暂无成绩'
   return panel('排行榜',`<div class="tabs board-tabs">${data}</div>

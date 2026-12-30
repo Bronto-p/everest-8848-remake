@@ -30,8 +30,12 @@ export class Radio {
   private state?: Snapshot
   private status: RadioStatus = 'offline'
 
-  constructor(url: string, listener: (event: RadioEvent) => void) {
+  /** Keeps the seat ticket for this tab, so a page refresh can walk back into the team. */
+  private keep?: (pass?: Pass) => void
+
+  constructor(url: string, listener: (event: RadioEvent) => void, keep?: (pass?: Pass) => void) {
     this.url = url
+    this.keep = keep
     this.emit = listener
   }
   get id() { return this.pass?.id }
@@ -47,6 +51,11 @@ export class Radio {
   connect(join: Join) {
     this.close()
     this.dial(join)
+  }
+  restore(pass: Pass) {
+    this.pass = pass
+    this.lostAt = Date.now()
+    this.dial({ type: 'resume', code: pass.code, secret: pass.secret })
   }
   private dial(join: Join) {
     const reconnect = join.type === 'resume'
@@ -67,6 +76,7 @@ export class Radio {
         if (data.version !== PROTOCOL) return this.failure('version')
         if (this.state?.code !== data.code) this.state = undefined
         this.pass = { code: data.code, id: data.id, secret: data.secret, grace: data.grace }
+        this.keep?.(this.pass)
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'confirm' }))
         this.attempts = this.lostAt = this.seq = 0
         this.lastInput = -Infinity
@@ -136,6 +146,7 @@ export class Radio {
       if (ws.readyState === WebSocket.OPEN && this.status === 'joined') ws.send(JSON.stringify({ type: 'leave' }))
       ws.close()
     }
+    if (this.pass) this.keep?.()
     this.pass = this.state = undefined
     this.attempts = this.lostAt = 0
     if (this.status !== 'offline' && this.status !== 'left') this.change('left')

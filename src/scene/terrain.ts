@@ -153,12 +153,16 @@ function surfaceShader(air: Air, textures: Landscape) {
         rockBase = mix(rockBase,(vec3(gritShade)*.8+grit*.35)*vec3(1.02,1.02,1.06),(1.-natural)*(1.-moraine)*smoothstep(.70,.84,smoothN.y)*.85);
         rockBase = mix(rockBase,grit*vec3(.92,.80,.70),moraine*smoothstep(.34,.81,N.y));
         rockBase = mix(rockBase,mix(vec3(lum(iceWall)),iceWall,.45)*vec3(.80,.95,1.05),shelfAmount);
+        // Wind-polished glacier: old blue ice shows through the snow around seracs and crevasses.
+        float glaze = smoothstep(.24,.62,site.g)*smoothstep(.40,.56,patches+.30*(small-.5))*(1.-site.b*.55)*(1.-moraine)*smoothstep(.62,.8,smoothN.y);
         float powder = .84+.10*grain+.05*small;
         vec3 snowBase = mix(vec3(.80,.84,.89),crust*1.22,.42)*powder;
         snowBase *= 1.-.16*site.b*(.3+gritShade*2.)*(1.-farMix);
         // Dirt and stones stay wet and dark where snow is melting around them.
         float rim = cover*(1.-cover)*4.*moraine;
         vec3 albedo = mix(rockBase*(1.-.34*rim),snowBase,cover);
+        vec3 polished = texture2D(ice,planar*.085+vec2(grain*.2,0.)).rgb;
+        albedo = mix(albedo,mix(polished,vec3(lum(polished))*vec3(.62,.92,1.18),.35)*1.05,glaze*.86);
         if(near>.01){
           vec3 bumpy = cover>.5 ? bump(snow,crustUV,3.4*near,N,lum(crust)) : bump(dirt,dirtUV,5.2*near*max(moraine,smoothstep(.70,.84,smoothN.y)),N,lum(texture2D(dirt,dirtUV).rgb));
           float ripple = sin(planar.x*2.1+planar.y*3.4+grain*26.+small*9.)*.045*cover*(1.-moraine);
@@ -198,6 +202,7 @@ function surfaceShader(air: Air, textures: Landscape) {
           color += sunTint()*pow(max(0.,dot(reflect(v,facet),sun)),60.)*2.4*direct*near;
           color += sunTint()*pow(max(0.,dot(reflect(v,N),sun)),14.)*.10*direct;
         }
+        color += glaze*sunTint()*pow(max(0.,dot(reflect(v,N),sun)),90.)*1.6*direct+glaze*.10*pow(1.-max(0.,dot(N,-v)),4.)*horizon(reflect(v,N));
         color += vec3(.03,.06,.08)*shelfAmount*(.4+pow(1.-max(0.,dot(N,-v)),2.));
         color += vec3(.95,.90,.74)*1.5*lamp*smoothstep(.905,.992,dot(v,head))*(1.-smoothstep(2.,26.,dist))*albedo;
         // Aerial perspective: blue scatter first, then the lit horizon.
@@ -258,6 +263,8 @@ export function buildMountain(g: Ground, air: Air, terrain: Landscape) {
     const center = g.axis(q)
     const gap = g.gap(q)
     const glacier = smooth(150, 280, q) * (1 - smooth(640, 1000, q))
+    let broken = 0
+    if (g.route !== 'free') for (const t of CROSSINGS[g.route]) broken = Math.max(broken, 1 - smooth(16, 58, Math.abs(q - t * DEPTH)))
     for (let i = 0; i < w; i++) {
       const index = j * w + i, k = index * 3, l = index * 4
       const dx = columns[i], x = center + dx, y = g.terrain(x, q)
@@ -271,7 +278,7 @@ export function buildMountain(g: Ground, air: Air, terrain: Landscape) {
         horizon = Math.max(horizon, (sample - y) / range)
       }
       const exposed = 1 - smooth(tilt - .07, tilt + .03, horizon)
-      const cliff = Math.max(gap * (1 - smooth(14, 40, Math.abs(dx))), glacier * (0.65 + noise(x / 26, q / 19) * 0.55))
+      const cliff = Math.max(gap * (1 - smooth(14, 40, Math.abs(dx))), glacier * (0.65 + noise(x / 26, q / 19) * 0.55), broken * .53 * (1 - smooth(50, 110, Math.abs(dx))))
       details[l] = exposed
       details[l + 1] = cliff
       details[l + 2] = (1 - smooth(0.68, 2.1, Math.abs(dx))) * smooth(-8, 6, q)

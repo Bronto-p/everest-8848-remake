@@ -2,7 +2,7 @@ import './ui/style.css'
 import './ui/lobby.css'
 import './ui/field.css'
 import './ui/panels.css'
-import { Radio, type RadioEvent } from '../shared/radio.ts'
+import { Radio, type Pass, type RadioEvent } from '../shared/radio.ts'
 import { errors, SIGNALS, type Join } from '../shared/wire.ts'
 import { act, rest, type Action } from '../shared/trek.ts'
 import { altitude, CAMPS, conditions, countBits, LENGTH, type Route } from '../shared/route.ts'
@@ -44,7 +44,10 @@ let selectedPhoto:number|null=null, snapping=false
 const inToy=window.top!==window||/(^|\.)(bilibilitoy|bilibili)\.com$/i.test(location.hostname)
 const host=new ToyRuntime(()=>saveLocal(),!inToy)
 const journal=host.journal
-const radio=new Radio(server,network)
+const seat='snowline_seat'
+const radio=new Radio(server,network,pass=>{
+  try{if(pass)sessionStorage.setItem(seat,JSON.stringify(pass));else sessionStorage.removeItem(seat)}catch{ /* private mode */ }
+})
 const stack:Panel[]=[]
 const current=()=>stack.at(-1)
 let page:Page='home'
@@ -89,7 +92,9 @@ function applyPrefs(){
   input.sensitivity=prefs.sensitivity*.0034
   view.quality=prefs.quality
   view.reduced=prefs.reduced
+  view.blur=prefs.blur&&!prefs.reduced
   sound.setMute(prefs.mute)
+  sound.mix(prefs.volume,prefs.music,prefs.breath)
 }
 function updateMode(){
   const active=page==='play'&&stack.length===0&&!offline
@@ -256,7 +261,7 @@ function enter(t:Trek){
     phaseTime=view.time=0
     input.setPace(false);input.center()
     stableCamera=prefs.camera
-    view.camera=intro?'air':stableCamera
+    view.camera=intro?'air':stableCamera;view.portrait=false
     view.elapsed=0
     view.controls=rest()
     view.others=t.online?radio.latest?.members.filter(m=>m.id!==radio.id)??[]:[]
@@ -276,7 +281,7 @@ function enter(t:Trek){
   })
 }
 function skipIntro(){
-  page='play';view.camera=stableCamera
+  page='play';view.camera=stableCamera;view.portrait=false
   phaseTime=0;sound.lobby(false)
   input.center()
   render()
@@ -301,6 +306,8 @@ function saveManual(){
 function finish(t:Trek){
   if(page==='result')return
   page='result'
+  // One last look: the climber, with the mountain behind.
+  view.camera='follow';view.portrait=true;view.yaw=2.72;view.pitch=innerWidth>innerHeight*1.2?.05:.27;view.controls=rest()
   clearModals()
   document.body.classList.remove('clean')
   sound.lobby()
@@ -597,6 +604,9 @@ function command(raw:string){
       setup.color=Number(arg);useSetup();return
     case 'level':setup.level=arg as Difficulty;setup.pack=preset(setup.level);useSetup();return
     case 'mute':prefs.mute=!prefs.mute;break
+    case 'blur':prefs.blur=!prefs.blur;break
+    case 'breath':prefs.breath=!prefs.breath;break
+    case 'fullscreen':void (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).then(()=>{if(current()==='settings')renderModal()},()=>message('当前环境不支持全屏'));return
     case 'sensitivity':prefs.sensitivity=Number(arg);break
     case 'controls':prefs.controls=arg as typeof prefs.controls;break
     case 'quality':prefs.quality=arg as Quality;break
@@ -706,6 +716,16 @@ window.addEventListener('visibilitychange',()=>{
 })
 window.addEventListener('pointerdown',()=>{sound.enable();sound.lobby(page==='home')},{once:true})
 window.addEventListener('keydown',()=>{sound.enable()},{once:true})
+document.addEventListener('input',event=>{
+  const dial=event.target
+  if(!(dial instanceof HTMLInputElement)||!dial.dataset.range)return
+  const key=dial.dataset.range as 'volume'|'music'
+  prefs[key]=dial.valueAsNumber/100
+  dial.style.setProperty('--n',dial.value+'%')
+  const shown=dial.parentElement?.querySelector('output')
+  if(shown)shown.textContent=dial.value
+  applyPrefs()
+})
 document.addEventListener('click',event=>{
   const target=(event.target as Element).closest<HTMLButtonElement>('[data-cmd]')
   if(target&&!target.disabled&&!input.duplicate(target,event)){
@@ -738,7 +758,7 @@ function tick(now:number){
   const dt=clampTime(elapsed/1000)
   const inPlay=page==='play'
   const moving=inPlay&&!current()
-  const animating=(moving||current()==='task'||page==='air'||page==='gear'||page==='map'||page==='photo'||Boolean(run.online&&inPlay))
+  const animating=(moving||current()==='task'||page==='air'||page==='gear'||page==='map'||page==='photo'||page==='result'||Boolean(run.online&&inPlay))
   if(!animating&&now-lastRender<190)return
   view.dt=dt
   if(animating){view.time+=dt;phaseTime+=dt}
@@ -803,6 +823,7 @@ function tick(now:number){
     }
   }
   if(page==='gear')view.orbit+=dt*.09
+  if(page==='result'&&!view.reduced)view.yaw+=dt*.028
   world.draw(p,view)
   if(page==='map')placeLabels((at,x)=>world!.project(at,x))
   lastRender=now
@@ -812,6 +833,13 @@ applyPrefs()
 render()
 performance.mark('snowline:menu')
 host.start(inToy)
+// The menu is already usable. Fetch the mountain behind it, so setting off is quick.
+if(!(navigator as Navigator&{connection?:{saveData?:boolean}}).connection?.saveData)
+  setTimeout(()=>void getWorld().catch(()=>{ /* reported when the player sets off */ }),700)
+try{
+  const kept=JSON.parse(sessionStorage.getItem(seat)??'null') as Pass|null
+  if(server&&kept?.code&&kept.secret&&kept.id)radio.restore(kept)
+}catch{ /* no seat to return to */ }
 requestAnimationFrame(tick)
 if(import.meta.env.DEV){
   Object.assign(window,{

@@ -7,7 +7,7 @@
 .sheet p{font-size:14px;line-height:1.7;color:#ccd4db;margin:9px 0}
 .sheet p.caution{color:#ffcba6;background:#ff9a5614;border-left:2px solid var(--accent);padding:10px 12px;margin:16px 0 6px}
 .sheet .wide{min-height:48px}.sheet .wide svg{width:19px}
-.sheet .primary.wide{flex-direction:row-reverse;justify-content:space-between}
+.sheet .primary.wide{flex-direction:row-reverse;justify-content:space-between}.sheet .primary.wide:not(:has(svg)){justify-content:center}
 .sheet h3{margin:13px 0 7px}.sheet h3:first-child{margin-top:1px}
 .sheet button{font-size:14px}
 .sheet .option,.toggle,.info-row,.slot,.rank,.sync,.oxygen-ind,.pref,.detail{display:flex;align-items:center;gap:12px;width:100%;justify-content:space-between;white-space:normal;text-align:left;line-height:1.44}
@@ -87,3 +87,11 @@ meter{flex:1;height:11px;accent-color:#a1dccb;min-width:40px}
 .medals{grid-template-columns:repeat(auto-fill,minmax(128px,1fr))}
 @media(max-width:640px){.aims,.folio,.drill-grid{grid-template-columns:1fr;gap:10px}.readouts{grid-template-columns:1fr 1fr}}
 @media(max-height:500px){.sheet .profile{max-height:42vh}}
+@media(max-width:500px){.sheet .wide-only{display:none}}
+.sheet .group{font:900 16px var(--serif);color:var(--accent);margin:18px 0 2px}.sheet .group:first-child{margin-top:0}
+.sheet label.pref{display:flex;align-items:center;margin:0;color:inherit}.sheet .pref input[type=range]{border:0;padding:0;min-height:0;box-shadow:none;appearance:none;-webkit-appearance:none;flex:1;min-width:0;height:40px;margin:0 12px 0 auto;max-width:62%;background:none;cursor:pointer;touch-action:pan-y}
+.pref input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--n),#ffffff2b var(--n))}
+.pref input::-moz-range-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--n),#ffffff2b var(--n))}
+.pref input::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-8px;border-radius:50%;background:var(--paper);border:0}
+.pref input::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--paper);border:0}
+.pref output{font:600 17px var(--number);width:30px;text-align:right}

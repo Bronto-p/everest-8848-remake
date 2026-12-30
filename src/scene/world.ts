@@ -1,9 +1,9 @@
 import {
   ACESFilmicToneMapping, Box3, Color, CylinderGeometry, DirectionalLight, FogExp2, Group, HemisphereLight, Material, Mesh, MeshBasicMaterial,
-  Object3D, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Points, Scene, SphereGeometry, Vector3,
-  WebGLRenderer, type BufferGeometry, type Texture, type WebGLRenderTarget,
+  Object3D, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Points, Scene, SphereGeometry, Texture, Vector3,
+  WebGLRenderer, type BufferGeometry, type WebGLRenderTarget,
 } from 'three'
-import { CAMPS, clamp, conditions, LENGTH, tentLane, type Course } from '../../shared/route.ts'
+import { CAMPS, clamp, conditions, LENGTH, RESCUE_TIME, tentLane, type Course } from '../../shared/route.ts'
 import { has, hot, type Action, type Climber, type Controls } from '../../shared/trek.ts'
 import type { Member } from '../../shared/wire.ts'
 import { Ground } from './ground.ts'
@@ -30,7 +30,7 @@ export type View = {
   time: number; elapsed: number; dt: number; controls: Controls; others: Member[]
   reduced: boolean; slot?:number
   /** Fraction of the route the map looks at. Unset shows the whole climb. */
-  focus?:number; satellite?:boolean; task?:TaskView
+  focus?:number; satellite?:boolean; blur?:boolean; /** The climber stands beside the result card instead of behind it. */ portrait?:boolean; task?:TaskView
 }
 const cameraHeights = { eyes: 1.69, follow: 1.78 }
 /** Baked models and their maps are shared between scenes, so only what a scene made for itself is freed. */
@@ -85,7 +85,7 @@ class RouteScene {
     const terrain=buildMountain(ground,this.air,assets)
     this.skyOnly.add(new Mesh(this.sky.geometry,this.sky.material))
     this.camp=baseCamp(ground,models,paint())
-    this.rocks=debris(ground,models,assets.rock)
+    this.rocks=debris(ground,models,assets.rock,assets.ice)
     this.trail=new Trail(ground,course,paint(),models)
     this.map=threeDRoute(ground)
     this.root.add(this.sky,terrain,this.camp,this.rocks,this.trail.root,this.map.map,
@@ -151,7 +151,17 @@ export class World {
 
   static async create(canvas:HTMLCanvasElement,progress?:(part:number)=>void){
     const [data,models]=await Promise.all([mountains(),loadModels(progress)])
-    return new World(canvas,data,models)
+    const world=new World(canvas,data,models)
+    // Hand the pictures to the GPU one at a time, while nobody is waiting on them.
+    const pictures=new Set<Texture>()
+    for(const item of Object.values(data))if(item instanceof Texture)pictures.add(item)
+    for(const kit of Object.values(models))for(const {material:m} of Object.values(kit))for(const t of [m.map,m.normalMap,m.roughnessMap])if(t)pictures.add(t)
+    for(const t of pictures){
+      if(t.image instanceof HTMLImageElement)await t.image.decode().catch(()=>{ /* uploaded on first use instead */ })
+      world.renderer.initTexture(t)
+      await new Promise(done=>setTimeout(done,0))
+    }
+    return world
   }
   private constructor(canvas:HTMLCanvasElement, assets:Landscape, models:Models){
     this.assets=assets
@@ -160,6 +170,7 @@ export class World {
     this.camera.add(this.shelter)
     this.renderer=new WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
     this.renderer.setClearColor(0x243b52)
+    this.renderer.debug.checkShaderErrors=import.meta.env.DEV
     this.renderer.toneMapping=ACESFilmicToneMapping
     this.renderer.toneMappingExposure=.85
     this.pmrem=new PMREMGenerator(this.renderer)
@@ -240,7 +251,7 @@ export class World {
   private lighting(p:Climber,v:View) {
     const {air,ground,weather,patches}=this.route
     const c=conditions(this.course,p.s,p.time)
-    const overcast=v.camera==='fit'||v.camera==='map'?0:c.squall*smooth(13,63,p.s)
+    const overcast=v.camera==='fit'||v.camera==='map'?0:Math.max(c.squall*smooth(13,63,p.s),this.course.mission==='recovery'&&this.course.fog===undefined?.12+.88*smooth(0,RESCUE_TIME*.94,p.time):0)
     const day=.5+.5*Math.cos(p.time*.011)
     const storm=overcast*.91
     air.storm.value=storm
@@ -326,8 +337,9 @@ export class World {
       const dist=(this.camera.aspect<.76?3.98:4.25)+(v.others.length>1?.72:0)
       const forward=this.mouse.set(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))
       this.camera.position.addScaledVector(forward,-dist)
-      this.camera.position.x+=Math.cos(yaw)*.43
-      this.camera.position.z-=Math.sin(yaw)*.43
+      const aside=v.portrait?(this.camera.aspect>1.2?-1.35:0):.43
+      this.camera.position.x+=Math.cos(yaw)*aside
+      this.camera.position.z-=Math.sin(yaw)*aside
       const cp=this.camera.position
       cp.y=Math.max(cp.y,g.terrain(cp.x,-cp.z)+.48)
     }
@@ -479,7 +491,7 @@ export class World {
       const near=v.camera==='eyes'||v.camera==='follow'
       this.totals=this.post.render(this.renderer,this.scene,this.camera,{clock:v.time%60,storm:this.route.air.storm.value,
         cold:near?clamp((36.2-p.temperature)/3.2,0,1):0,pulse:near?clamp((32-p.health)/32,0,1)*(.75+.25*Math.sin(v.time*5)):0,
-        ao:v.camera!=='map'&&this.lastScale>=.9})
+        ao:v.camera!=='map'&&this.lastScale>=.9,blur:!!v.blur&&(near||v.camera==='air')&&this.lastScale>=.9})
     }
   }
 

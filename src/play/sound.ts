@@ -18,6 +18,9 @@ export class Soundscape {
   private intro=false
   private opening?:Promise<void>
   private lastHit=-1
+  private master=.8
+  private music=.6
+  private body=true
 
   enable(){
     if(!window.AudioContext)return
@@ -26,7 +29,7 @@ export class Soundscape {
         this.ctx=new AudioContext({latencyHint:'interactive'})
         this.bus=this.ctx.createGain()
         this.bus.connect(this.ctx.destination)
-        this.bus.gain.value=this.muted?0:.8
+        this.bus.gain.value=this.muted?0:this.master
         this.opening=this.load()
       }catch{return}
     }
@@ -49,7 +52,7 @@ export class Soundscape {
         }
       }catch{ /* audio is optional on restricted embedded webviews */ }
     }))
-    this.layer('drift',this.menu?.83:0)
+    this.layer('drift',this.menu?.83*this.music/.6:0)
     this.layer('ridge',this.menu?.24:.82)
   }
   private layer(key:Clip, value:number){
@@ -71,7 +74,14 @@ export class Soundscape {
   }
   setMute(muted:boolean){
     this.muted=muted
-    if(this.ctx&&this.bus)this.bus.gain.setTargetAtTime(muted||this.paused?0:.8,this.ctx.currentTime,.045)
+    if(this.ctx&&this.bus)this.bus.gain.setTargetAtTime(muted||this.paused?0:this.master,this.ctx.currentTime,.045)
+  }
+  /** Master and music run from 0 to 1. Body covers breathing in the mask. */
+  mix(master:number,music:number,body:boolean){
+    this.master=master;this.music=music;this.body=body
+    this.setMute(this.muted)
+    if(this.menu)this.layer('drift',.94*music/.6)
+    if(!body)this.layer('breath',0)
   }
   pause(paused:boolean){
     this.paused=paused
@@ -83,7 +93,7 @@ export class Soundscape {
     this.menu=active
     this.intro=false
     for(const source of this.playing)source.stop()
-    this.layer('drift',active?.94:0)
+    this.layer('drift',active?.94*this.music/.6:0)
     this.layer('ridge',active?.31:1.34)
     this.layer('breath',0)
   }
@@ -107,7 +117,7 @@ export class Soundscape {
       this.play('iceaxe',0,undefined,.86)
       this.lastHit=p.noticeAt
     }
-    this.layer('breath',camera==='eyes'?Math.max(.12,Math.min(.72,(100-p.spo2)/40)):.1)
+    if(this.body)this.layer('breath',camera==='eyes'?Math.max(.12,Math.min(.72,(100-p.spo2)/40)):.1)
     this.layer('ridge',.53+wind*.024)
   }
   click(){

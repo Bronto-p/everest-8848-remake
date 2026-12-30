@@ -35,12 +35,12 @@ class Scatter {
   }
 }
 
-export function debris(g: Ground, models: Models, stone: Texture) {
+export function debris(g: Ground, models: Models, stone: Texture, frost: Texture) {
   const rng = randomSource(1447)
   const root = new Group()
   const stoneCoat = dress(models.rocks.boulder_a.material, { snow: .82, grain: stone })
   const pebbleCoat = dress(models.rocks.pebble_a.material, { snow: .5, anisotropy: 1 })
-  const glacier = dress(models.ice.serac_a.material, { ice: true })
+  const glacier = dress(models.ice.serac_a.material, { ice: true, grain: frost })
   const boulders = ['boulder_a', 'boulder_b', 'boulder_c', 'slab_a']
   const seracs = ['serac_a', 'serac_b', 'serac_c', 'serac_d']
   const turn = (tilt: number) => new Euler((rng() - .5) * tilt, rng() * Math.PI * 2, (rng() - .5) * tilt)
@@ -71,7 +71,7 @@ export function debris(g: Ground, models: Models, stone: Texture) {
         const size = long * (j ? .34 + rng() * .42 : 1), x = g.axis(q) + side * (span + size * .7 + (rng() - .5) * long * .8), pq = q + (j - 2) * long * .62 + (rng() - .5) * 2
         if (g.gap(pq) > .001 || Math.abs(x - g.axis(pq)) < 5 + size * .9) continue
         const drop = g.terrain(x + side * 2, pq) - g.terrain(x - side * 2, pq)
-        big.put(j % 2 ? 'slab_a' : boulders[Math.floor(rng() * 4)], new Vector3(x, g.terrain(x, pq) - size * .10, -pq),
+        big.put(j % 2 ? 'slab_a' : boulders[Math.floor(rng() * 4)], new Vector3(x, g.terrain(x, pq) - size * .2, -pq),
           new Euler((rng() - .5) * .3, face + (rng() - .5) * .7, side * Math.atan(drop / 4) * .5 + (rng() - .5) * .25), new Vector3(size * (.8 + rng() * .4), size * (.55 + rng() * .5), size * (.9 + rng() * .6)), tone().multiplyScalar(.82))
       }
     }
@@ -103,6 +103,23 @@ export function debris(g: Ground, models: Models, stone: Texture) {
   }
   if (g.route !== 'free') for (const t of CROSSINGS[g.route]) {
     const walls = crevasse(g, t * DEPTH, models.ice.ice_wall, glacier)
+    // The glacier breaks up around a crevasse: towers crowd both lips and lean toward the gap.
+    const field = new Group(), towers = new Scatter(), at = t * DEPTH
+    for (const side of [-1, 1]) for (let i = 0; i < 15; i++) {
+      const lip = i % 3 ? 1 : -1, x = side * (8.5 + (i % 5) * 6.4 + rng() * 4), q = at + lip * (11 + rng() * (i < 6 ? 9 : 26))
+      const size = 1.15 + rng() ** 1.6 * (1.1 + Math.abs(x) * .045), px = g.axis(q) + x
+      if (g.gap(q) > .001 || Math.abs(px - g.axis(q)) < 6.5 + size * 1.3) continue
+      towers.put(seracs[Math.floor(rng() * 4)], new Vector3(px, g.terrain(px, q) - .3 * size, -q), new Euler(lip * .05 + (rng() - .5) * .14, rng() * 6.28, (rng() - .5) * .16),
+        new Vector3(size, size * (.95 + rng() * .8), size), new Color('#ffffff').multiplyScalar(.9 + rng() * .2))
+      for (let j = 0; j < 3; j++) {
+        const bx = px + (rng() - .5) * size * 6, bq = q + (rng() - .5) * size * 5, s = size * (.12 + rng() * .2)
+        if (g.gap(bq) > .001 || Math.abs(bx - g.axis(bq)) < 4) continue
+        towers.put(seracs[Math.floor(rng() * 4)], new Vector3(bx, g.terrain(bx, bq) - .2 * s, -bq), turn(1.6), s, new Color('#ffffff'))
+      }
+    }
+    field.add(towers.build(models.ice, glacier, () => true))
+    field.userData.begin = field.userData.end = t * LENGTH[g.route]
+    root.add(field)
     walls.userData.begin = walls.userData.end = t * LENGTH[g.route]
     root.add(walls)
   }
