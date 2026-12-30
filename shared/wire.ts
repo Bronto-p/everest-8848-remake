@@ -3,7 +3,7 @@ import type { Course, Route, Mission } from './route.ts'
 import { actions } from './trek.ts'
 import type { Action, Climber, Controls } from './trek.ts'
 
-export const PROTOCOL = 1
+export const PROTOCOL = 2
 export const ROOM_SIZE = 4
 export const GRACE_MS = 45_000
 export const SIGNALS = ['等一下', '跟我走', '需要补给', '注意落冰', '准备返程', '收到'] as const

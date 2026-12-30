@@ -5,32 +5,33 @@ type Supply = keyof Supplies
 export type Item = Gear | Supply
 export type Pack = Record<Item, number>
 export const levels: Record<Difficulty,{title:string;cash:number;kg:number;detail:string}> = {
-  standard:{title:'向导队',cash:92000,kg:26,detail:'充足物资，适合首次远征'},
-  light:{title:'轻装队',cash:71000,kg:18,detail:'少带补给，控制节奏'},
-  alpine:{title:'无氧队',cash:57000,kg:14,detail:'全程不携带氧气瓶'},
+  standard:{title:'商业标准队',cash:92000,kg:26,detail:'向导带队，瓶装氧气充足。推荐初次远征。'},
+  light:{title:'硬核自主队',cash:66000,kg:19.5,detail:'没有向导补给，每一件装备都要自己背。'},
+  alpine:{title:'无氧阿式',cash:58000,kg:13.5,detail:'不带氧气瓶，轻装快攻，血氧随时告急。'},
 }
 export const catalogue: Record<Item, [string,number,number,string]> = {
-  coat:['高山连体服',15100,1950,'锁住体温，抵御风雪'],
+  coat:['连体羽绒服',15100,1950,'锁住体温，抵御风雪'],
   boots:['双层高山靴',8800,1820,'在陡坡上稳定步速'],
-  goggles:['冰川雪镜',2530,180,'保护视野，减轻雪盲'],
-  crampons:['钢齿冰爪',3100,940,'加快陡坡攀升'],
-  light:['头灯',1650,190,'照亮近处的风雪'],
-  tent:['双层帐篷',5400,1950,'消耗燃气就地休整'],
+  goggles:['防雪盲镜',2530,180,'保护视野，减轻雪盲'],
+  crampons:['十二齿冰爪',3100,940,'加快陡坡攀升'],
+  light:['极寒头灯',1650,190,'照亮近处的风雪'],
+  tent:['防风帐篷',5400,1750,'消耗燃气就地休整'],
   axe:['技术冰镐',3960,720,'辅助越过冰裂隙'],
-  mittens:['防寒手套',1900,240,'减少低温造成的热量损失'],
-  air:['复合氧气瓶',6200,2700,'供氧 100% · 含首瓶'],
-  water:['保温水壶',420,720,'水分 +43 · 略微回温'],
-  food:['高能口粮',550,380,'饱食 +46 · 体力 +26'],
+  mittens:['羽绒连指手套',1900,240,'减少低温造成的热量损失'],
+  air:['高压氧气瓶',5600,2500,'供氧 100% · 含首瓶'],
+  water:['保温水壶',420,620,'水分 +43 · 略微回温'],
+  food:['高能口粮',550,300,'饱食 +46 · 体力 +26'],
   fuel:['炉头燃气',780,380,'扎营休整一次'],
   warmers:['暖贴',360,120,'升温并持续保暖 65 秒'],
   medicine:['急救包',1200,200,'恢复健康 35 点'],
+  cells:['低温电池',480,90,'头灯电量充满'],
 }
 export const items=Object.keys(catalogue) as Item[]
 export const isGear = (id:Item):id is Gear => (equipment as readonly string[]).includes(id)
 export const kitMask = (pack:Pack) => equipment.reduce((n,k)=>n|(pack[k]?gearBit(k):0),0)
 export function supplies(pack:Pack): Supplies {
-  const {air,water,food,fuel,warmers,medicine}=pack
-  return {air,water,food,fuel,warmers,medicine}
+  const {air,water,food,fuel,warmers,medicine,cells}=pack
+  return {air,water,food,fuel,warmers,medicine,cells}
 }
 export function total(pack:Pack) {
   let grams=0, price=0, count=0
@@ -41,9 +42,9 @@ export function total(pack:Pack) {
 }
 export function preset(level:Difficulty):Pack{
   const standard:Pack={coat:1,boots:1,goggles:1,crampons:1,light:1,tent:1,axe:1,mittens:1,
-    air:3,water:3,food:3,fuel:2,warmers:2,medicine:1}
-  if(level==='light')return {...standard,air:2,water:2,food:2,fuel:1,warmers:1}
-  if(level==='alpine')return {...standard,air:0,water:2,food:2,fuel:2,warmers:2,medicine:2}
+    air:4,water:4,food:5,fuel:3,warmers:3,medicine:2,cells:2}
+  if(level==='light')return {...standard,air:2,water:3,food:3,fuel:2,warmers:2,medicine:1,cells:1}
+  if(level==='alpine')return {...standard,air:0,water:3,food:3,fuel:2,warmers:2,medicine:2,cells:1}
   return standard
 }
 export function adjust(pack:Pack, item:Item, change:1|-1, level:Difficulty){

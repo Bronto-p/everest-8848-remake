@@ -5,7 +5,7 @@ import { adjust, items, levels, preset, total } from '../src/play/gear.ts'
 import { courseFor, standardSetup, Trek, preserveAuto, recordMilestones } from '../src/play/game.ts'
 import { Ground } from '../src/scene/ground.ts'
 import { beijingDay, Journal } from '../src/host/journal.ts'
-import { CROSSINGS, LENGTH, routes, SUMMIT } from '../shared/route.ts'
+import { CROSSINGS, LENGTH, homeOf, routes, SUMMIT } from '../shared/route.ts'
 import { rest } from '../shared/trek.ts'
 
 test('all expedition presets are legal, rejecting extra gear never changes a pack', () => {
@@ -21,12 +21,15 @@ test('all expedition presets are legal, rejecting extra gear never changes a pac
       assert.ok(total(copy).price<=budget.cash&&total(copy).grams<=budget.kg*1000)
     }
   }
-  assert.equal(adjust(preset('light'),'air',1,'light'),'背包超重')
+  const heavy=preset('standard')
+  let why=''
+  for(let i=0;i<9&&!why;i++)why=adjust(heavy,'water',1,'standard')
+  assert.equal(why,'背包超重')
   assert.ok(adjust(preset('alpine'),'air',1,'alpine'))
 })
 
 test('every practice scenario can finish but never saves or qualifies for the public board',()=>{
-  for(let drill=0;drill<4;drill++){
+  for(let drill=0;drill<7;drill++){
     const t=new Trek({...standardSetup(),mode:'practice',drill})
     assert.ok(!t.saveable)
     for(let i=0;i<2200&&t.body.outcome==='active';i++){
@@ -58,7 +61,7 @@ test('a summit stops motion to show the view and a restored run cannot submit',(
   assert.equal(other.restored,true)
   for(let i=0;i<60;i++)other.update({...move,forward:-1},.05)
   assert.equal(other.body.s,LENGTH.north)
-  other.body.s=.11
+  other.body.s=homeOf(other.course)+.11
   for(let i=0;i<9;i++)other.update({...move,forward:-1},.05)
   assert.equal(other.body.outcome,'safe')
   assert.equal(other.ranked,false)
@@ -108,7 +111,7 @@ for (const useManual of [true,false]) {
 test('online events are awarded from authoritative snapshots',()=>{
   const j=new Journal()
   const t=new Trek(standardSetup())
-  const high={...t.body,s:820,notice:'camp' as const,noticeAt:194}
+  const high={...t.body,s:1400,notice:'camp' as const,noticeAt:194}
   recordMilestones(j,high,t.course,t.body)
   assert.equal(j.medals,1<<9)
   recordMilestones(j,{...high,notice:'summit',summit:true,returning:true},t.course,high)

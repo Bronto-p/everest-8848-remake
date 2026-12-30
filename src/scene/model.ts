@@ -44,12 +44,12 @@ export class Model {
   oval(center: P, radii: P, paint: Paint, rot: P = zero, steps = 12) {
     return this.add(new SphereGeometry(1, steps, Math.max(6, Math.ceil(steps * 0.65))), paint, center, rot, radii)
   }
-  rod(from: P, to: P, bottom: number, paint: Paint, top = bottom, segments = 8) {
+  rod(from: P, to: P, bottom: number, paint: Paint, top = bottom, segments = 8, open = false) {
     const a = V(from), b = V(to), dir = b.clone().sub(a)
     const len = dir.length()
     if (len < .00001) return this
     const rot = new Quaternion().setFromUnitVectors(up, dir.normalize())
-    return this.add(new CylinderGeometry(top, bottom, len, segments), paint, a.lerp(b, 0.5).toArray(), rot)
+    return this.add(new CylinderGeometry(top, bottom, len, segments, 1, open), paint, a.lerp(b, 0.5).toArray(), rot)
   }
   tube(points: P[], radius: number, paint: Paint, segments = Math.max(5, points.length * 2), sides = 6, closed = false) {
     const path = new CatmullRomCurve3(points.map(V), closed)

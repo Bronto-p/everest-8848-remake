@@ -38,6 +38,18 @@ window.addEventListener('keydown',e=>{
   if(e.code==='Space'){playing=!playing;if(playing)loop()}
   if(e.code==='KeyV')inspect({camera:view.camera==='eyes'?'follow':'eyes'},state.s,state.returning)
 })
-Object.assign(window,{inspectField:inspect})
+async function shot(name:string,...args:Parameters<typeof inspect>){
+  inspect(...args)
+  const blob=await new Promise<Blob|null>(done=>canvas.toBlob(done,'image/jpeg',.9))
+  await fetch('/__shot/'+name,{method:'POST',body:blob})
+  return scene.stats
+}
+/** Run several shots and return shader problems, if any. */
+async function shots(list:[string,Partial<View>,number,boolean?,number?][]){
+  const stats=[]
+  for(const [name,...args] of list)stats.push([name,await shot(name,...args)])
+  return {stats,errors:scene['renderer'].info.programs?.flatMap(p=>(p as unknown as {diagnostics?:{fragmentShader:{log:string};vertexShader:{log:string}}}).diagnostics??[]).map(d=>d.fragmentShader.log+d.vertexShader.log)}
+}
+Object.assign(window,{shots,inspectField:inspect,shot,scene,view,state})
 inspect()
 document.body.dataset.ready='yes'

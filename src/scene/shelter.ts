@@ -1,4 +1,4 @@
-import { Group, Mesh, MeshBasicMaterial, SphereGeometry, type Texture } from 'three'
+import { BufferAttribute, Color, Group, Mesh, MeshBasicMaterial, SphereGeometry, type Texture } from 'three'
 import { Model, paint, rawGeometry, type P, woven } from './model.ts'
 import { coal, gold, silver, slate } from './alpine-kit.ts'
 
@@ -85,6 +85,59 @@ export function bivouac(fabric: Texture) {
   const clothMat=woven(fabric,1.32)
   clothMat.emissive.set('#6b2406')
   clothMat.emissiveIntensity=.85
+  const leaves=[-1,1].map(side=>{
+    const mesh=doorLeaf(side)
+    mesh.material=clothMat
+    tent.add(mesh)
+    return mesh
+  })
+  const pull=new Model()
+  pull.box([0,0,0],[.030,.050,.016],silver,.004);pull.rod([0,-.02,.012],[0,-.085,.018],.009,'#ff8a2a',.007,10)
+  const slider=pull.mesh(paint(.35,.5))
+  tent.add(slider)
+  tent.userData.door={leaves,slider}
   tent.add(shell.mesh(clothMat),interior.mesh(paint(.4,.32)),fixings.mesh(paint()),bulb)
   return tent
+}
+
+const ACROSS=14, UP=18, BASE=-.553, RISE=1.60
+/** Half width of the doorway at a height fraction. */
+const jamb=(t:number)=>.742*Math.sqrt(Math.max(0,1-Math.pow(Math.max(0,(BASE+t*RISE+.55)/1.047),2)))
+function doorLeaf(side:number){
+  const top=.985*1.047/RISE, points:number[]=[], faces:number[]=[], colors:number[]=[]
+  const cloth=new Color('#e8791a'), tape=new Color('#20262e'), teeth=new Color('#c9cfd4'), c=new Color()
+  for(let j=0;j<=UP;j++)for(let i=0;i<=ACROSS;i++){
+    points.push(0,BASE+top*j/UP*RISE,-1.24)
+    c.copy(i===ACROSS?teeth:i>=ACROSS-1?tape:cloth);colors.push(c.r,c.g,c.b)
+    if(i<ACROSS&&j<UP){const n=j*(ACROSS+1)+i;faces.push(n,n+1,n+ACROSS+1,n+ACROSS+1,n+1,n+ACROSS+2)}
+  }
+  const g=rawGeometry(points,faces)
+  g.setAttribute('color',new BufferAttribute(new Float32Array(colors),3))
+  const mesh=new Mesh(g)
+  mesh.userData={side,top}
+  mesh.frustumCulled=false
+  return mesh
+}
+/** 0 leaves both halves gathered at the jambs, 1 zips them shut from the sill to the peak. */
+export function closeDoor(tent:Group,amount:number){
+  const {leaves,slider}=tent.userData.door as {leaves:Mesh[];slider:Mesh}
+  if(tent.userData.closed===amount)return
+  tent.userData.closed=amount
+  const ease=(v:number)=>{const k=Math.min(1,Math.max(0,v));return k*k*(3-2*k)}
+  for(const leaf of leaves){
+    const {side,top}=leaf.userData as {side:number;top:number}, at=leaf.geometry.getAttribute('position') as BufferAttribute
+    for(let j=0;j<=UP;j++){
+      const t=top*j/UP, w=jamb(t)*1.01, shut=ease((amount*1.55-j/UP)/.55), reach=w*(.17+.83*shut)
+      for(let i=0;i<=ACROSS;i++){
+        const u=i/ACROSS, narrow=i===ACROSS?0:i===ACROSS-1?.028:u*.94
+        const x=i>=ACROSS-1?w-reach+narrow:w-reach*narrow
+        const fold=Math.sin(u*21+j*.24)*(.044*(1-shut)+.007)*(1-u*.2)+.013*Math.sin(j*.9+u*5)
+        at.setXYZ(j*(ACROSS+1)+i,side*x,BASE+t*RISE,-1.235+fold*(i>=ACROSS-1?.25:1))
+      }
+    }
+    at.needsUpdate=true
+    leaf.geometry.computeVertexNormals()
+  }
+  const h=Math.min(1,Math.max(0,(amount*1.55-.27)/1.28))
+  slider.position.set(0,BASE+leaves[0].userData.top*RISE*h*.94+.02,-1.215)
 }

@@ -1,4 +1,9 @@
-import { Group, Mesh, MeshBasicMaterial, PlaneGeometry, CanvasTexture, SRGBColorSpace, type Material } from 'three'
+import {
+  CanvasTexture, Color, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry,
+  Quaternion, SRGBColorSpace, Vector3, type BufferGeometry, type Material,
+} from 'three'
+import { dress, type Models } from './assets.ts'
+import { ClimberRig } from './climber.ts'
 import { Model, rawGeometry, type P } from './model.ts'
 import { Ground } from './ground.ts'
 import { randomSource } from './noise.ts'
@@ -8,80 +13,6 @@ const flagColors = ['#b32622', '#097f86', '#e8ac1b', '#f6f0dd', '#26518d']
 const tau = Math.PI * 2
 const rad = Math.PI / 180
 
-export function tentModel(primary = '#ffaf20', trim = '#ed511a') {
-  const k = new Model(), h = 1.92
-  function fabric(u: number, v: number): P {
-    const a = u * tau, b = v * Math.PI * .5
-    const seam = Math.abs(Math.sin(4 * a))
-    const r = Math.cos(b) * (1 - .085 * seam * Math.sin(Math.PI * v) - .047 * Math.sin(v * 5.8))
-    const ripple = Math.sin(a * 38 + b * 2) * .012 * (1 - v)
-    const y = Math.sin(b) * h + .015 * Math.sin(a * 8) * (1 - v)
-    return [Math.sin(a) * (r + ripple) * 1.95, y, Math.cos(a) * (r + ripple) * 1.77]
-  }
-  for (let section = 0; section < 8; section++) {
-    const v: number[] = [], f: number[] = [], colors: number[] = []
-    for (let j = 0; j <= 14; j++) for (let i = 0; i <= 8; i++) {
-      const p = fabric((section + i / 8) / 8, j / 14)
-      v.push(...p)
-      const n = j * 9 + i
-      if (j < 14 && i < 8) f.push(n, n + 1, n + 9, n + 9, n + 1, n + 10)
-      const tint = (i === 0 || i === 8 ? .79 : 1) * (.61 + .39 * Math.min(1, j * .17))
-      colors.push(tint, tint, tint)
-    }
-    const g = rawGeometry(v, f)
-    const attr = g.getAttribute('normal').clone()
-    for (let i = 0; i < colors.length; i += 3) attr.setXYZ(i / 3, colors[i], colors[i+1], colors[i+2])
-    g.setAttribute('color', attr)
-    k.add(g, [2, 5].includes(section) ? trim : primary)
-    const rib = Array.from({ length: 11 }, (_, i) => fabric(section / 8, i / 10))
-    k.tube(rib, .025, black, 15)
-    const outer = rib.map(([x, y, z]): P => [x * 1.013, y * 1.008, z * 1.013])
-    k.tube(outer, .012, '#d8d4bd', 15)
-    for (const i of [2, 4, 6, 8]) k.rod(outer[i], outer[i + 1], .029, trim, .026)
-    const [x,,z] = rib[0]
-    const stake: P = [x * 1.38, -.03, z * 1.38]
-    k.tube([rib[4], [x * 1.13, .476, z * 1.13], stake], .006, '#fab958', 6, 4)
-    k.rod([stake[0],-.29,stake[2]], [stake[0],.18,stake[2]], .022, black)
-  }
-  k.loft([[-.48,2.09,1.91],[0,2.015,1.845],[.12,1.976,1.84],[.19,1.97,1.814]], black, 32, .015)
-  k.loft([[1.875,.44,.38],[1.972,.27,.22],[2.01,.05,.05]], trim, 18)
-  // Weather hood, recessed mesh door and piping.
-  const arch: P[] = [[-.68,.06,1.73],[-.64,.77,1.56],[-.48,1.2,1.34],[0,1.43,1.24],[.48,1.2,1.34],[.64,.77,1.56],[.68,.06,1.73]]
-  const edge: P[] = arch.map(([x,y,z]) => [x*.92, y*.89+.005, z+.49])
-  for (let i=0;i<arch.length-1;i++) {
-    const a = arch[i], b=arch[i+1], c=edge[i+1], d=edge[i]
-    k.add(rawGeometry([...a,...b,...c,...d],[0,1,2,0,2,3]), trim)
-    k.add(rawGeometry([...d,...c,0,.04,2.25],[0,1,2]), '#202836')
-  }
-  k.tube(arch,.034,black,19)
-  k.tube(edge,.029,'#382426',19)
-  k.tube([[0,.05,2.27],[0,.68,2.05],[0,1.28,1.75]],.012,'#abab9a')
-  k.rod([-.72,.032,2.22],[.72,.032,2.22],.053,trim)
-  k.rod([0,1.19,1.813],[0,1.03,1.92],.019,'#fcc548')
-  for (const sign of [-1,1]) {
-    k.box([.31*sign,.79,2.005],[.35,.21,.019],'#eec573',.013,[-.42,0,0])
-    k.box([.31*sign,.786,2.02],[.012,.217,.022],black,0,[-.42,0,0])
-  }
-  return k.build()
-}
-
-function cargo(color: string) {
-  const k = new Model()
-  k.box([0,.205,0],[.86,.41,.49],color,.047)
-  k.box([0,.437,0],[.9,.095,.525],black,.032)
-  k.box([0,.487,0],[.82,.032,.45],color,.018)
-  for (const sign of [-1,1]) {
-    const x = sign * .32
-    k.box([x,.254,0],[.048,.514,.536],black,.012)
-    k.box([x,.374,.27],[.083,.122,.026],alloy,.008)
-    k.box([x,.383,.29],[.047,.052,.013],black)
-    k.box([x,.194,-.255],[.1,.11,.025],alloy)
-    k.box([sign*.441,.242,0],[.05,.11,.18],black,.014)
-  }
-  k.box([0,.247,.253],[.24,.104,.012],'#ddd8bd')
-  for(let i=0;i<5;i++) k.box([i*.027-.054,.24,.263],[.012,.055,.008],black)
-  return k.build()
-}
 export function instrument() {
   const k = new Model()
   for(let i=0;i<3;i++) {
@@ -141,68 +72,165 @@ export function signBoard(text: string, sub: string) {
   const texture=new CanvasTexture(c)
   texture.colorSpace=SRGBColorSpace
   texture.anisotropy=4
-  const sign=new Mesh(new PlaneGeometry(1.62,.52),new MeshBasicMaterial({map:texture}))
+  const sign=new Mesh(new PlaneGeometry(1.62,.52),new MeshStandardMaterial({map:texture,roughness:.6}))
   const reverse=new Mesh(sign.geometry,sign.material)
   reverse.rotation.y=Math.PI
   reverse.position.z=-.29
   sign.add(reverse)
   return sign
 }
-export function baseCamp(g: Ground, material: Material) {
-  const group = new Group()
-  const random = randomSource(482101)
-  const gold = tentModel(), red = tentModel('#e94f23','#bb3017')
-  const blue = tentModel('#2872a6','#153150')
-  const cases = [cargo('#ac4622'),cargo('#74795e'),cargo('#efae32')]
-  const tent: [number,number,number,number,number][]=[
-    [-5.1,6.6,1,0,43],[5.6,7.1,1.11,1,-58],[-8.8,13.1,.89,1,24],[8.5,15,1,0,-31],
-    [-5.3,18.5,.78,2,14],[13,8.7,.78,2,-11],[-13.7,8,.9,0,43],[-14,18,.96,0,30],
-    [9,24,.8,1,33],[-7,-4.5,1,0,120],[6.4,-6,1.04,2,-170],[-.7,-12,1.19,1,-179],
-  ]
-  const kit = new Model()
-  for (const [x,s,scale,id,spin] of tent) {
-    const p = g.position(s,x,-.05)
-    kit.add([gold,red,blue][id].clone(),0xffffff,p.toArray(),[0,spin*rad,0],[scale,scale,scale])
-  }
-  for (let i=0;i<14;i++) {
-    const s = i<6 ? 3.2+(i%3)*.35 : 13+random()*8
-    const x = (i%2===0?-1:1)*(i<6?2.45+Math.floor(i/2)*1.35:2.8+random()*2.7)
-    const p = g.position(s,x,-.013)
-    const angle = (random()-.5)*.73
-    kit.add(cases[i%3].clone(),0xffffff,p.toArray(),[0,angle,0])
-    if(i%4===0)kit.add(cases[(i+1)%3].clone(),0xffffff,[p.x,p.y+.49,p.z],[0,angle+.05,0],[.88,.88,.88])
-  }
-  const mast = g.position(10.2,3.32)
-  kit.add(instrument(),0xffffff,mast.toArray(),[0,-.51,0])
-  const post = g.position(12.5,-3.4)
-  kit.rod([post.x,post.y-.35,post.z],[post.x,post.y+4.65,post.z],.053,black,.035)
-  const back = g.position(20.8,4.5)
-  kit.rod([back.x,back.y-.22,back.z],[back.x,back.y+4.3,back.z],.045,black)
-  const side = g.position(6,-8.6)
-  kit.rod([side.x,side.y-.22,side.z],[side.x,side.y+3.5,side.z],.055,black)
-  const top: P = [post.x,post.y+4.52,post.z]
-  const silk = new Model()
-  pennants(silk,top,[side.x,side.y+3.35,side.z],15,.75,.51)
-  pennants(silk,top,[back.x,back.y+4.27,back.z],17,.6,.45)
-  const flags = silk.mesh(material)
-  flags.castShadow = true
-  const pos = flags.geometry.getAttribute('position')
-  const original = pos.array.slice()
-  group.userData.wind = (time:number) => {
-    for(let i=0;i<pos.count;i++){
-      const k = i*3
-      const phase = time*2.6 + original[k]*1.5 + original[k+2]*.35
-      pos.setXYZ(i,original[k]+.032*Math.sin(phase),original[k+1]+.041*Math.cos(phase*1.4),original[k+2]+.094*Math.sin(phase*2.1+original[k+1]*4))
+
+/** One tent as a mesh. The fly is dyed; skirt, poles and settled snow keep their own colour. */
+export function tent(models: Models, dye: string, snow = 0) {
+  const m = new Mesh(models.camp.tent.geometry, dress(models.camp.tent.material, { tint: dye, snow }))
+  m.castShadow = m.receiveShadow = true
+  return m
+}
+/** Lung-ta in their traditional order, moved by a travelling wave in the vertex shader. */
+export class Flags {
+  mesh: InstancedMesh
+  private wind = { value: 0 }
+  private gust = { value: 1 }
+  constructor(lines: { from: Vector3; to: Vector3; count: number; droop: number; size: number }[]) {
+    const order = ['#1f4fa8', '#e9e6dc', '#c3271f', '#1d7a43', '#e8b423']
+    const total = lines.reduce((n, l) => n + l.count, 0)
+    const cloth = new PlaneGeometry(1, 1, 7, 6); cloth.translate(0, -.5, 0)
+    const material = new MeshStandardMaterial({ map: print(), roughness: .86, side: DoubleSide, transparent: false, alphaTest: .5 })
+    material.onBeforeCompile = shader => {
+      shader.uniforms.flagTime = this.wind; shader.uniforms.flagGust = this.gust
+      shader.vertexShader = 'uniform float flagTime,flagGust;\n' + shader.vertexShader
+        .replace('#include <beginnormal_vertex>', `
+          float hang=-position.y; float seed=instanceMatrix[3].x*1.7+instanceMatrix[3].z*.9;
+          float w1=flagTime*(3.1+flagGust)+seed+position.x*2.4-hang*3.2, w2=flagTime*7.3+seed*1.9+position.x*6.-hang*4.5;
+          float amp=hang*(.16+.20*flagGust);
+          vec3 objectNormal=normalize(vec3(-amp*2.4*cos(w1)-.05*6.*hang*cos(w2),0.,1.));`)
+        .replace('#include <begin_vertex>', `vec3 transformed=position;
+          transformed.z+=amp*sin(w1)+hang*.05*sin(w2)+hang*hang*(.10+.42*flagGust);
+          transformed.y+=hang*hang*(.05+.26*flagGust)*(.8+.2*sin(w1*.5)); transformed.x+=hang*.05*sin(w1*.7);`)
     }
-    pos.needsUpdate=true
+    this.mesh = new InstancedMesh(cloth, material, total)
+    const m = new Matrix4(), q = new Quaternion(), scale = new Vector3(), at = new Vector3(), next = new Vector3()
+    let i = 0
+    for (const { from, to, count, droop, size } of lines) {
+      const spot = (t: number, out: Vector3) => { out.lerpVectors(from, to, t); out.y -= droop * 4 * t * (1 - t); return out }
+      for (let n = 0; n < count; n++, i++) {
+        const t = (n + .5) / count
+        spot(t, at); spot(t + .01, next)
+        const heading = Math.atan2(-(next.z - at.z), next.x - at.x), slope = Math.atan2(next.y - at.y, Math.hypot(next.x - at.x, next.z - at.z))
+        q.setFromEuler(new Euler(0, heading, slope, 'YZX'))
+        this.mesh.setMatrixAt(i, m.compose(at, q, scale.set(size * .98, size, size)))
+        this.mesh.setColorAt(i, new Color(order[n % 5]))
+      }
+    }
+    this.mesh.castShadow = this.mesh.receiveShadow = true
+    this.mesh.computeBoundingSphere()
+    this.mesh.boundingSphere!.radius += 1
   }
-  const sign = signBoard('珠峰大本营','5 200 m   /   BASE CAMP')
-  sign.position.copy(post)
-  sign.position.y += 1.67; sign.position.z += .09
-  sign.rotation.y = .07
-  kit.box([post.x,post.y+1.67,post.z],[1.71,.62,.134],'#69563b',.03,[0,.07,0])
+  update(time: number, gust: number) { this.wind.value = time; this.gust.value = gust }
+}
+function print() {
+  const c = document.createElement('canvas'); c.width = c.height = 128
+  const x = c.getContext('2d')!, r = randomSource(91)
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 128, 128)
+  x.fillStyle = 'rgba(20,16,30,.42)'
+  for (let row = 0; row < 11; row++) for (let col = 0; col < 24; col++) {
+    if (row > 2 && row < 8 && col > 7 && col < 16) continue
+    if (r() > .18) x.fillRect(9 + col * 4.6, 13 + row * 9.4, 1.4 + r() * 2.4, 4 + r() * 2.4)
+  }
+  x.lineWidth = 2; x.strokeStyle = 'rgba(20,16,30,.42)'; x.strokeRect(5, 8, 118, 112)
+  x.beginPath(); x.arc(64, 62, 17, 0, 7); x.moveTo(50, 74); x.quadraticCurveTo(64, 34, 78, 74); x.moveTo(52, 58); x.lineTo(76, 58); x.stroke()
+  // Frayed hem.
+  for (let i = 0; i < 128; i += 2) x.clearRect(i, 128 - r() ** 3 * 13, 2, 14)
+  for (let i = 0; i < 128; i += 3) { x.clearRect(0, i, r() ** 4 * 5, 3); x.clearRect(128 - r() ** 4 * 5, i, 5, 3) }
+  const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; t.anisotropy = 4
+  return t
+}
+export const line = (k: Model, a: Vector3, b: Vector3, droop: number, r = .009) => {
+  k.tube(Array.from({ length: 9 }, (_, i): P => {
+    const t = i / 8
+    return [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t - droop * 4 * t * (1 - t), a.z + (b.z - a.z) * t]
+  }), r, '#6d5a4a', 22, 5)
+}
+function plaque() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 384
+  const x = c.getContext('2d')!
+  x.fillStyle = '#9c1f17'; x.fillRect(0, 0, 512, 384)
+  x.strokeStyle = '#e8c06a'; x.lineWidth = 9; x.strokeRect(20, 20, 472, 344); x.lineWidth = 2; x.strokeRect(34, 34, 444, 316)
+  x.fillStyle = '#f0cf80'; x.textAlign = 'center'
+  x.font = '700 74px "Songti SC","STSong","Noto Serif SC",serif'; x.fillText('珠峰大本营', 256, 138)
+  x.font = '700 92px "DIN Alternate","Arial Narrow",sans-serif'; x.fillText('5200 m', 256, 244)
+  x.font = '500 28px "PingFang SC","Noto Sans SC",sans-serif'; x.fillText('中国 · 绒布冰川', 256, 312)
+  const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; t.anisotropy = 8
+  return new Mesh(new PlaneGeometry(.86, .645), new MeshStandardMaterial({ map: t, roughness: .42, metalness: .25 }))
+}
+export function baseCamp(g: Ground, models: Models, material: Material) {
+  const group = new Group()
+  const add = (geometry: BufferGeometry, coat: Material, list: [number, number, number, number, number?][]) => {
+    // x, distance, turn in degrees, scale, sink
+    const m = new InstancedMesh(geometry, coat, list.length), matrix = new Matrix4(), q = new Quaternion()
+    list.forEach(([x, s, spin, scale, sink = 0], i) => {
+      const at = g.position(s, x, -sink), dx = g.position(s, x + 1).sub(g.position(s, x - 1)).normalize(), ds = g.position(s + 1, x).sub(g.position(s - 1, x)).normalize()
+      const up = dx.cross(ds).normalize(); if (up.y < 0) up.negate()
+      q.setFromUnitVectors(new Vector3(0, 1, 0), up.lerp(new Vector3(0, 1, 0), .5).normalize()).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), spin * rad))
+      m.setMatrixAt(i, matrix.compose(at, q, new Vector3(scale, scale, scale)))
+    })
+    m.castShadow = m.receiveShadow = true
+    m.computeBoundingSphere()
+    group.add(m)
+    return m
+  }
+  const { camp, rocks } = models
+  const fly = (dye: string) => dress(camp.tent.material, { tint: dye })
+  add(camp.tent.geometry, fly('#c8280e'), [[-5.6, 12.4, 38, 1.06], [6.1, 5.2, -62, 1.12], [10.6, 20, -34, 1], [-14.5, 9, 52, 1], [-8.5, 27, 20, .9]])
+  add(camp.tent.geometry, fly('#dc8a08'), [[4.6, 12.6, -30, .98], [6.9, 15.8, -48, .92], [-9.8, 17.5, 40, 1], [14.5, 11, -70, .95], [-6.8, 2.2, 66, 1.05]])
+  add(camp.tent.geometry, fly('#1f5f9c'), [[-13, 23, 30, .9], [15.5, 27, -20, .95]])
+  const box = (dye: string) => dress(camp.case.material, { tint: dye, snow: .55 })
+  add(camp.case.geometry, box('#b5380f'), [[-3.6, 7.6, 22, 1], [3.9, 7.4, -31, 1], [-3.2, 15.2, 71, .95], [7.7, 9.6, 12, 1.05]])
+  add(camp.case.geometry, box('#5f7350'), [[-4.4, 8.1, -12, 1.12], [4.6, 8.3, 8, 1.1], [3.3, 16.4, -50, 1], [-7.2, 9.2, 34, 1]])
+  add(camp.case.geometry, box('#d08c12'), [[-3.9, 8.9, 49, .9], [5.5, 9.4, -22, .92]])
+  const stack = add(camp.case.geometry, box('#b5380f'), [[4.5, 8.3, 20, .88, -.505], [-4.3, 8.1, 2, .9, -.505]]); stack.name = 'stacked'
+  add(camp.oxygen.geometry, dress(camp.oxygen.material), [[-2.9, 9.4, 14, 1], [6.3, 10.6, -40, 1], [-6.4, 7.6, 80, 1]])
+  add(camp.cairn.geometry, dress(camp.cairn.material), [[-3.35, 19.2, 0, 1.15, .04], [3.9, 24, 60, .9, .04]])
+  // Hero boulders frame the valley on both sides, stacked the way a moraine leaves them.
+  const coat = dress(rocks.boulder_a.material, { snow: .95, anisotropy: 8 })
+  add(rocks.boulder_a.geometry, coat, [[-10.8, 8.6, 200, 2.9, -.9], [11.6, 17.5, 20, 3.1, -1], [8.6, 24, 130, 2, -.6], [-17, 15, 100, 3.6, -1.4], [19, 9, 60, 3.4, -1.2]])
+  add(rocks.boulder_b.geometry, coat, [[9.2, 12.4, 65, 2.1, -.45], [14.4, 14.6, 300, 2.7, -.8], [-12, 13.4, 10, 2.2, -.5], [-8.8, 21.5, 160, 1.7, -.4]])
+  add(rocks.boulder_c.geometry, coat, [[12.9, 21, 110, 2.6, -1.4], [-14.2, 19, 35, 2.7, -1.4], [17.5, 18, 250, 3.1, -1.8]])
+  add(rocks.slab_a.geometry, coat, [[8.4, 10.1, 160, 1.35, -.2], [11, 14.2, 200, 1.9, -1.8], [-8.3, 9.4, 75, 1.4, -.25], [-11.2, 10.5, 40, 1.9, -2.4]])
+  add(rocks.stone_a.geometry, coat, [[7.3, 13.2, 10, .75, -.1], [-6.9, 14.7, 80, .7, -.1], [9.8, 8.4, 40, .8, -.15], [-9.3, 6.7, 150, .85, -.15], [6.4, 19.6, 70, .55, -.08], [-2.7, 22.7, 20, .42, -.05]])
+
+  const kit = new Model()
+  kit.add(instrument(), 0xffffff, g.position(13.4, 2.75).toArray(), [0, -.51, 0], [.86, .86, .86])
+  const pole = (s: number, x: number, h: number) => {
+    const p = g.position(s, x)
+    kit.rod([p.x, p.y - .5, p.z], [p.x + .04, p.y + h, p.z], .042, '#4a3a2e', .03, 9)
+    for (const t of [.22, .55, .9]) kit.rod([p.x, p.y + h * t, p.z], [p.x, p.y + h * t + .07, p.z], .046, '#2a2320', .046, 9)
+    return new Vector3(p.x + .04, p.y + h - .03, p.z)
+  }
+  const left = pole(13.4, -3.9, 3.5), right = pole(14, 4, 3.6), far = pole(26, -7.6, 3.6), wing = pole(8, 9.8, 4.6)
+  const spans = [{ from: left, to: right, count: 11, droop: .42, size: .60 }, { from: right, to: wing, count: 11, droop: .5, size: .60 }, { from: left, to: far, count: 13, droop: .5, size: .54 }]
+  for (const s of spans) line(kit, s.from, s.to, s.droop)
+  for (const [a, dx, dz] of [[left, -1.7, .8], [left, .4, 1.9], [right, 1.6, .9], [right, -.3, 1.9]] as const) line(kit, a, new Vector3(a.x + dx, g.terrain(a.x + dx, -(a.z + dz)), a.z + dz), 0, .006)
   const gear = kit.mesh(material)
   gear.castShadow = gear.receiveShadow = true
-  group.add(gear,sign,flags)
+  const flags = new Flags(spans)
+  const stone = new Mesh(camp.monument.geometry, dress(camp.monument.material)), spot = g.position(18.6, -1.95, -.05)
+  stone.position.copy(spot); stone.rotation.y = .10; stone.castShadow = stone.receiveShadow = true
+  const plate = plaque(); plate.position.set(0, 1.72, .195); stone.add(plate)
+  // Two of the team sort themselves out by the trail while the climber takes in the mountain.
+  const crew = new Group()
+  const mates = ([[-1.75, 5.1, 2.5, 3], [1.35, 6.3, -2.2, 1]] as const).map(([x, s, turn, coat], i) => {
+    const rig = new ClimberRig(models, coat)
+    rig.root.position.copy(g.position(s, x)); rig.root.rotation.y = turn
+    rig.root.userData.turn = turn
+    crew.add(rig.root)
+    return (time: number) => {
+      rig.root.rotation.y = turn + Math.sin(time * .23 + i * 2) * .16
+      rig.pose({ phase: 0, stride: 0, lean: Math.sin(time * .5 + i) * .25, incline: .02, low: .05 + .04 * Math.sin(time * .37 + i * 3), rope: 0, time: time + i * 7 })
+    }
+  })
+  group.userData.crew = crew
+  group.add(gear, flags.mesh, stone, crew)
+  group.userData.wind = (time: number, gust: number) => { flags.update(time, gust); if (crew.visible) mates.forEach(m => m(time)) }
   return group
 }

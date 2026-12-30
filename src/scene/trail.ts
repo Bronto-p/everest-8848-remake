@@ -1,14 +1,15 @@
-import { Group, Mesh, MeshBasicMaterial, SphereGeometry, type Material } from 'three'
-import { CACHES, CROSSINGS, LENGTH, STATIONS, altitude, type Course } from '../../shared/route.ts'
+import { Group, Mesh, MeshBasicMaterial, Quaternion, SphereGeometry, Vector3, type Material } from 'three'
+import { ARCHIVES, CACHES, CAMPS, CROSSINGS, LENGTH, STATIONS, altitude, type Course } from '../../shared/route.ts'
 import type { Climber } from '../../shared/trek.ts'
 import { Ground } from './ground.ts'
-import { instrument, pennants, signBoard, tentModel } from './camp.ts'
+import { Flags, instrument, line, signBoard, tent } from './camp.ts'
+import { dress, type Models } from './assets.ts'
 import { Model, type P } from './model.ts'
 import { visibility } from './debris.ts'
 
 const red = '#e73712', gold = '#ffac15', steel = '#a8bccb', rubber = '#18293c'
 export function nextAnchor(g:Ground,c:Course,s:number,x:number,dir:number){
-  const length=LENGTH[c.route], span=9.4*length/960
+  const length=LENGTH[c.route], span=9.4*length/1920
   const spacing=c.route==='free'?37:13
   const idx=Math.min(Math.floor((length-28.01)/spacing),Math.max(0,Math.round((s+dir*7-18)/spacing)))
   const peg=18+idx*spacing
@@ -32,7 +33,7 @@ function pin(k: Model, at: P, size = 1) {
 }
 
 function bridge(g: Ground, at: number, material: Material, offset=0) {
-  const k = new Model(), span = 9.4 * LENGTH[g.route] / 960
+  const k = new Model(), span = 9.4 * LENGTH[g.route] / 1920
   const section = (s: number, x: number, dy: number) => g.position(s, x+offset, dy).toArray()
   for (const side of [-1,1]) {
     const rail: P[] = [], cable: P[] = []
@@ -79,8 +80,9 @@ function bridge(g: Ground, at: number, material: Material, offset=0) {
   mesh.userData.end=at+span
   return mesh
 }
-function routeLines(g: Ground, material: Material, double:boolean) {
+function routeLines(g: Ground, material: Material, double:boolean, models: Models) {
   const items = new Group()
+  let flags: Flags
   const length=LENGTH[g.route], spacing=g.route==='free' ? 37 : 13
   for(let low=18;low<length-10;low+=spacing*8){
     const k=new Model()
@@ -113,32 +115,52 @@ function routeLines(g: Ground, material: Material, double:boolean) {
   if(g.route!=='free') for(const t of CROSSINGS[g.route]){
     for(const offset of double?[-.99,.99]:[0])items.add(bridge(g,t*length,material,offset))
   }
-  for(const ratio of [.39,.65,.84]){
-    const p=g.position(length*ratio,-5.2,-.13)
-    const shelter = new Mesh(tentModel('#fbae20','#e86422'),material)
-    shelter.position.copy(p)
-    shelter.scale.setScalar(.82)
-    shelter.rotation.y=.95
-    shelter.userData.begin=shelter.userData.end=length*ratio
-    shelter.castShadow=shelter.receiveShadow=true
-    items.add(shelter)
-  }
+  // High camps: a pair of tents, a stocked cache and a name board, thinning out with altitude.
+  const supply=dress(models.camp.case.material,{tint:'#b5380f',snow:.8}), bottles=dress(models.camp.oxygen.material)
+  CAMPS[g.route].forEach((camp,i)=>{
+    const s=length*camp.at, group=new Group()
+    group.userData.begin=group.userData.end=s
+    const put=(o:Mesh|Group,x:number,ds:number,turn:number,scale:number,sink=.04)=>{
+      o.position.copy(g.position(s+ds,x,-sink))
+      const dx=g.position(s+ds,x+1).sub(g.position(s+ds,x-1)), dz=g.position(s+ds-1,x).sub(g.position(s+ds+1,x))
+      const up=dz.cross(dx).normalize().lerp(new Vector3(0,1,0),.25).normalize()
+      o.quaternion.setFromUnitVectors(new Vector3(0,1,0),up).multiply(new Quaternion().setFromAxisAngle(new Vector3(0,1,0),turn));o.scale.setScalar(scale)
+      o.traverse(m=>{if(m instanceof Mesh)m.castShadow=m.receiveShadow=true})
+      group.add(o)
+    }
+    const side=i%2?1:-1, pair=['#dc8a08','#c8280e']
+    put(tent(models,pair[i%2],.75),side*5.6,3.2,side*-1.05,.92,.13)
+    if(i<4)put(tent(models,pair[(i+1)%2],.75),side*6.4,-4.4,side*-1.5,.88,.13)
+    if(i<3)put(tent(models,'#1f5f9c',.8),-side*7.4,6,side*1.1,.84,.13)
+    put(new Mesh(models.camp.case.geometry,supply),side*3.1,.6,.5,.9)
+    put(new Mesh(models.camp.case.geometry,supply),side*3.7,1.6,-.3,.86)
+    put(new Mesh(models.camp.oxygen.geometry,bottles),side*3.2,-1,side*.4,.95)
+    const board=signBoard(camp.name,Math.round(altitude({route:g.route,mission:'climb',seed:0},s))+' m'), post=new Model()
+    const at=g.position(s+4.5,-side*2.7)
+    post.rod([0,-.5,0],[0,1.95,0],.036,rubber,.032)
+    const stand=post.mesh(material)
+    board.position.set(0,1.62,.07);board.scale.setScalar(.72)
+    const sign=new Group();sign.add(stand,board)
+    sign.position.copy(at);sign.rotation.y=side*-.22
+    stand.castShadow=true
+    group.add(sign)
+    items.add(group)
+  })
   const peak = new Model(), p = g.position(length,1.72)
   peak.rod([p.x,p.y-.65,p.z],[p.x,p.y+3.1,p.z],.05,rubber,.031)
-  const tip: P = [p.x,p.y+3,p.z]
-  const low = g.position(length-4,-3.5)
-  const side = g.position(length-1,4.3)
-  pennants(peak,tip,low.toArray(),12,.21,.41)
-  pennants(peak,tip,side.toArray(),8,.23,.36)
+  const tip = new Vector3(p.x,p.y+3,p.z)
+  const spans = [{from:tip,to:g.position(length-9,-6.5,.12),count:16,droop:.12,size:.36},{from:tip,to:g.position(length-1,4.3,.12),count:9,droop:.14,size:.36}]
+  for(const s of spans)line(peak,s.from,s.to,s.droop)
+  flags = new Flags(spans)
   const board = signBoard('珠 穆 朗 玛','8 848.86 m')
   board.position.set(p.x,p.y+1.78,p.z+.14)
   const marker=peak.mesh(material)
   marker.castShadow=true
-  for (const obj of [marker,board]) {
+  for (const obj of [marker,board,flags.mesh]) {
     obj.userData.begin=obj.userData.end=length
     items.add(obj)
   }
-  return items
+  return {items,flags}
 }
 
 function recorder() {
@@ -150,12 +172,23 @@ function recorder() {
   m.rod([0,1.46,0],[0,1.735,0],.047,red)
   return m.build()
 }
+/** A weathered find beside the trail: a small cairn with a brass plate, and a glint that dies once read. */
+function relic(models:Models,plate:Mesh){
+  const o=new Group(), pile=new Mesh(models.camp.cairn.geometry,dress(models.camp.cairn.material,{snow:.4}))
+  pile.scale.setScalar(.82);pile.castShadow=pile.receiveShadow=true
+  plate.position.set(0,.36,.40);plate.rotation.x=-.42;plate.scale.setScalar(.42)
+  o.add(pile,plate)
+  return o
+}
 export class Trail {
   root: Group
   private markers: { object: Group; lamp: MeshBasicMaterial; index: number }[] = []
   private recovery: boolean
-  constructor(g: Ground, c: Course, material: Material) {
-    this.root=routeLines(g,material,!!c.twoBridges)
+  private relics: { object: Group; lamp: MeshBasicMaterial }[] = []
+  private flags: Flags
+  constructor(g: Ground, c: Course, material: Material, models: Models) {
+    const {items,flags}=routeLines(g,material,!!c.twoBridges,models)
+    this.root=items;this.flags=flags
     this.recovery=c.mission==='recovery'
     const stations=this.recovery ? CACHES : STATIONS.map(t=>t*LENGTH[c.route])
     const model = this.recovery ? recorder() : instrument()
@@ -168,16 +201,33 @@ export class Trail {
       const lamp = new MeshBasicMaterial({ color:'#ff6720' })
       const beacon=new Mesh(new SphereGeometry(.09,8,6),lamp)
       beacon.position.y=this.recovery?1.83:4.02
-      const board=signBoard((this.recovery?'记录仪 ':'气象站 ')+(index+1),Math.round(altitude(c,s))+' m')
+      const board=signBoard((this.recovery?'记录仪 ':'中继站 ')+(index+1),Math.round(altitude(c,s))+' m')
       board.position.set(0,this.recovery?1.16:2.83,.12)
       board.scale.setScalar(.7)
       object.add(device,beacon,board)
       this.markers.push({object,lamp,index})
       this.root.add(object)
     })
+    if(!this.recovery)ARCHIVES.forEach(([ratio,x],i)=>{
+      const s=ratio*LENGTH[c.route], object=relic(models,signBoard('山史 '+'一二三四五六七八九'[i],''))
+      object.position.copy(g.position(s,x,-.05));object.rotation.y=x>0?-.7:.7
+      object.userData.begin=object.userData.end=s
+      const lamp=new MeshBasicMaterial({color:'#ffcf6a'}), glint=new Mesh(new SphereGeometry(.045,10,8),lamp)
+      glint.position.y=1.12
+      object.add(glint)
+      this.relics.push({object,lamp})
+      this.root.add(object)
+    })
   }
-  update(body: Climber, time: number) {
+  update(body: Climber, time: number, gust = 1) {
+    this.flags.update(time,gust+.5)
     visibility(this.root,body.s,190)
+    this.relics.forEach(({object,lamp},i)=>{
+      const read=Boolean(body.archives&(1<<i)), glint=object.children[2]
+      glint.visible=!read
+      glint.position.y=1.12+.05*Math.sin(time*2+i)
+      lamp.color.setRGB(2.4,1.7,.7).multiplyScalar(.7+.5*Math.sin(time*3.4+i))
+    })
     for(const {object,lamp,index} of this.markers) {
       const used = Boolean((this.recovery ? body.caches : body.samples) & (1<<index))
       if(used && this.recovery)object.visible=false

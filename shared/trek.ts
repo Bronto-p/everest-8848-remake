@@ -1,4 +1,5 @@
 import {
+  archiveAt, campAt, homeOf,
   BASE, SUMMIT, LENGTH, RESCUE_TIME, CACHES, altitude, bridgeEdge, cacheAt, clamp, conditions,
   countBits, inCrossing, laneWidth, lengthOf, stationAt,
 } from './route.ts'
@@ -12,7 +13,7 @@ export interface Controls {
   fast: boolean
 }
 export const rest = (): Controls => ({ forward: 0, side: 0, rope: false, crouch: false, fast: false })
-export const actions = ['sample', 'turn', 'drink', 'eat', 'camp', 'oxygen+', 'oxygen-', 'warm', 'aid', 'thaw', 'swap', 'lamp', 'goggles', 'shell', 'spikes'] as const
+export const actions = ['sample', 'archive', 'restock', 'turn', 'drink', 'eat', 'camp', 'oxygen+', 'oxygen-', 'warm', 'aid', 'thaw', 'swap', 'cell', 'lamp', 'goggles', 'shell', 'spikes'] as const
 export type Action = (typeof actions)[number]
 export interface Supplies {
   air: number
@@ -21,8 +22,9 @@ export interface Supplies {
   fuel: number
   warmers: number
   medicine: number
+  cells: number
 }
-export const standardSupplies = (): Supplies => ({ air: 3, water: 3, food: 3, fuel: 2, warmers: 2, medicine: 1 })
+export const standardSupplies = (): Supplies => ({ air: 4, water: 4, food: 4, fuel: 3, warmers: 3, medicine: 2, cells: 1 })
 export const equipment = ['coat', 'boots', 'goggles', 'crampons', 'light', 'tent', 'axe', 'mittens'] as const
 export type Gear = (typeof equipment)[number]
 export const gearBit = (item: Gear) => 1 << equipment.indexOf(item)
@@ -32,7 +34,7 @@ export type Outcome = 'active' | 'safe' | 'failed' | 'retreated'
 export type Notice = 'start' | 'summit' | 'turn' | 'saved' | 'retreated' | 'timeout' | 'exhausted' |
   'ice' | 'tether' | 'slip' | 'frozen' | 'thawed' | 'cache' | 'sample' | 'camp' | 'shared' |
   'altitude' | 'empty' | 'aid' | 'swap' | 'wind' | 'needGear' | 'wrongPlace' | 'already' |
-  'drink' | 'eat' | 'warm' | 'noData' | 'noAir' | 'noPartner' | 'offTrail'
+  'drink' | 'eat' | 'warm' | 'noData' | 'noAir' | 'noPartner' | 'offTrail' | 'archive' | 'restock' | 'drowsy' | 'cell' | 'dark'
 export interface Climber {
   s: number
   x: number
@@ -50,10 +52,16 @@ export interface Climber {
   oxygen: number
   flow: number
   frozen: boolean
+  /** Headlamp charge. */
+  lamp: number
   gear: number
   worn: number
   stock: Supplies
+  /** Alertness. Thin air dulls it; oxygen, rest and radio contact bring it back. */
+  focus: number
   samples: number
+  archives: number
+  camps: number
   caches: number
   freezeAt: number
   nextIce: number
@@ -71,9 +79,9 @@ export function newClimber(c: Course, stock = standardSupplies(), gear = ALL_GEA
   return {
     s: 0, x: 0, top: BASE, returning: false, summit: false, outcome: 'active', time: 0,
     health: 100, stamina: 100, temperature: 37, spo2: 93, hydration: 100, energy: 100,
-    oxygen: stock.air > 0 ? 100 : 0, flow: 0, frozen: false,
+    oxygen: stock.air > 0 ? 100 : 0, flow: 0, frozen: false, lamp: 100,
     gear, worn: gear & ~gearBit('light'), stock: { ...stock, air: Math.max(0, stock.air - 1) },
-    samples: 0, caches: 0, freezeAt: 0.68 + (c.seed % 9) * 0.01, nextIce: 22 + c.seed % 14,
+    focus: 100, samples: 0, archives: 0, camps: 0, caches: 0, freezeAt: 0.68 + (c.seed % 9) * 0.01, nextIce: 22 + c.seed % 14,
     iceLane: 0, warmUntil: 0, heldUntil: 0, hitUntil: 0, notice: 'start', noticeAt: 0,
   }
 }
@@ -92,7 +100,7 @@ export function score(c: Course, p: Climber) {
     const points = CACHES.reduce<number>((a, _, i) => a + ((p.caches & (1 << i)) ? (i + 1) * 1500 : 0), 0)
     return points + Math.ceil(Math.max(0, RESCUE_TIME - p.time)) * 5
   }
-  return 10000 + 1000 * countBits(p.samples) + Math.round(p.health * 10) + Math.max(0, 6000 - Math.round(p.time * 10))
+  return 10000 + 1000 * countBits(p.samples) + Math.round(p.health * 10) + 300 * countBits(p.archives) + Math.max(0, 6000 - Math.round(p.time * 6))
 }
 function toggle(p: Climber, item: Gear) {
   if (!has(p, item)) return tell(p, 'needGear')
@@ -110,13 +118,34 @@ export function act(c: Course, p: Climber, a: Action) {
     case 'sample': {
       const recovery = c.mission === 'recovery'
       const i = recovery ? cacheAt(p.s) : stationAt(c, p.s)
-      if (i < 0 || Math.abs(p.x) > 5) return tell(p, 'wrongPlace')
+      if (i < 0 || Math.abs(p.x) > 6.5) return tell(p, 'wrongPlace')
       const field = recovery ? 'caches' : 'samples'
       if (p[field] & (1 << i)) return tell(p, 'already')
       p[field] |= 1 << i
       p.stamina = Math.min(100, p.stamina + 15)
+      p.focus = Math.min(100, p.focus + 30)
       p.heldUntil = p.time + 0.6
       return tell(p, recovery ? 'cache' : 'sample')
+    }
+    case 'archive': {
+      const i = c.mission === 'climb' ? archiveAt(c, p.s) : -1
+      if (i < 0) return tell(p, 'wrongPlace')
+      if (p.archives & (1 << i)) return tell(p, 'already')
+      p.archives |= 1 << i
+      p.focus = Math.min(100, p.focus + 12)
+      p.heldUntil = p.time + 0.5
+      return tell(p, 'archive')
+    }
+    case 'restock': {
+      const i = c.mission === 'climb' ? campAt(c, p.s) : -1
+      if (i < 0) return tell(p, 'wrongPlace')
+      if (p.camps & (1 << i)) return tell(p, 'already')
+      p.camps |= 1 << i
+      p.stock.water++; p.stock.food++
+      if (p.oxygen > 0 || p.stock.air > 0) p.stock.air++
+      if (i % 2) p.stock.fuel++
+      p.heldUntil = p.time + 0.8
+      return tell(p, 'restock')
     }
     case 'turn':
       if (p.summit || p.s < 3) return
@@ -166,7 +195,13 @@ export function act(c: Course, p: Climber, a: Action) {
       p.oxygen = 100
       p.frozen = false
       return tell(p, 'swap')
-    case 'lamp': return toggle(p, 'light')
+    case 'cell':
+      if (!take(p, 'cells')) return
+      p.lamp = 100
+      return tell(p, 'cell')
+    case 'lamp':
+      if (!hot(p, 'light') && p.lamp <= 0) return tell(p, 'dark')
+      return toggle(p, 'light')
     case 'goggles': return toggle(p, 'goggles')
     case 'shell': return toggle(p, 'coat')
     case 'spikes': return toggle(p, 'crampons')
@@ -190,12 +225,15 @@ export function step(c: Course, p: Climber, controls: Controls, dt: number, anch
     const sheltered = Math.max(0, Math.min(dt,p.shelterUntil-p.time+dt))
     p.stamina=Math.min(100,p.stamina+20*sheltered)
     p.health=Math.min(100,p.health+3*sheltered)
+    p.focus=Math.min(100,p.focus+12*sheltered)
     p.temperature=Math.max(p.temperature,Math.min(37,p.temperature+1.3*sheltered))
     if(p.time<p.shelterUntil)return
     delete p.shelterUntil
     if(p.nextIce<=p.time+3.3)p.nextIce=p.time+9
   }
   const high = p.s / LENGTH[c.route]
+  // Long climbs burn supplies at an expedition pace; the storm evacuation is a sprint.
+  const pace = c.mission === 'climb' ? .85 : 1
   const { wind, gust, squall } = conditions(c, p.s, p.time)
   const crossing = inCrossing(c, p.s)
   const locked = p.heldUntil > p.time
@@ -206,12 +244,14 @@ export function step(c: Course, p: Climber, controls: Controls, dt: number, anch
   const paced = fast && p.stamina > 8 && !crouch
   const speed = (paced ? 9.2 : 5.6) * (high > 0.68 && !hot(p, 'crampons') ? 0.63 : 1)
     * (high > 0.32 && !has(p, 'boots') ? 0.78 : 1) * (crossing && !has(p,'axe') ? 0.72 : 1)
-    * (p.stamina < 5 ? 0.54 : 1) * (rope || crouch ? 0.72 : 1) * (unsteady ? 0.4 : 1)
+    * (p.stamina < 5 ? 0.54 : 1) * (rope || crouch ? 0.72 : 1) * (unsteady ? 0.4 : 1) * (p.focus < 20 ? 0.8 : 1)
   const maxSide = laneWidth(c.route)
   if (!locked) {
     p.s = clamp(p.s + forward / norm * dt * speed, 0, lengthOf(c))
     const drift = (wind > 54 && !crouch && !rope) ? gust * (wind - 54) * 0.052 : 0
-    p.x = clamp(p.x + (side / norm * 3.7 + drift) * dt, -maxSide, maxSide)
+    // A dulled mind wanders off the line.
+    const sway = effort * Math.max(0, 35 - p.focus) * .035 * Math.sin(p.time * .9)
+    p.x = clamp(p.x + (side / norm * 3.7 + drift + sway) * dt, -maxSide, maxSide)
     if (rope) p.x = anchor + (p.x - anchor) * Math.exp(-4 * dt)
     if (unsteady && effort > 0 && p.hitUntil <= p.time) {
       p.health = Math.max(0, p.health - 9)
@@ -241,21 +281,29 @@ export function step(c: Course, p: Climber, controls: Controls, dt: number, anch
     tell(p, 'frozen')
   }
   const supply = p.frozen || p.oxygen <= 0 ? 0 : p.flow
-  p.oxygen = Math.max(0, p.oxygen - supply * dt * 0.48)
+  p.oxygen = Math.max(0, p.oxygen - supply * dt * 0.48 * pace)
   if (!p.oxygen && p.flow) { p.flow = 0; tell(p, 'noAir') }
   const target = clamp(94 - high * 28 - effort * (paced ? 5 : 2) + supply * 7, 48, 99)
   p.spo2 += (target - p.spo2) * Math.min(1, dt * 0.35)
-  p.hydration = Math.max(0, p.hydration - dt * (0.125 + effort * (paced ? 0.4 : 0.235)))
-  p.energy = Math.max(0, p.energy - dt * (0.09 + effort * (paced ? 0.36 : 0.21)))
+  if (hot(p, 'light')) {
+    p.lamp = Math.max(0, p.lamp - dt * .28)
+    if (!p.lamp) { p.worn &= ~gearBit('light'); tell(p, 'dark') }
+  }
+  const dull = Math.max(0, 80 - p.spo2) * .055 + (p.temperature < 35.3 ? .3 : 0)
+  const before = p.focus
+  p.focus = clamp(p.focus + dt * (p.spo2 > 84 ? .55 : -dull * pace), 0, 100)
+  if (before >= 30 && p.focus < 30) tell(p, 'drowsy')
+  p.hydration = Math.max(0, p.hydration - dt * pace * (0.125 + effort * (paced ? 0.4 : 0.235)))
+  p.energy = Math.max(0, p.energy - dt * pace * (0.09 + effort * (paced ? 0.36 : 0.21)))
   const protection = (hot(p, 'coat') ? 0.008 : 0) + (has(p, 'mittens') ? 0.002 : 0)
   const cold = 0.009 + high * 0.011 + squall * 0.008 - protection
-  p.temperature = Math.min(37.1, p.temperature + (p.time < p.warmUntil ? 0.025 : -cold) * dt)
+  p.temperature = Math.min(37.1, p.temperature + (p.time < p.warmUntil ? 0.025 : -cold * pace) * dt)
   const drain = paced ? 1.18 : 0.16
   p.stamina = clamp(p.stamina + dt * ((1 - effort) * 4.8 - effort * drain + (rope ? 0.06 : 0)), 0, 100)
   const harm = Math.max(0, 75 - p.spo2) * 0.042 + (p.temperature < 34.7 ? 0.83 : 0)
     + (p.hydration < 5 ? 0.95 : 0) + (p.energy < 5 ? 0.7 : 0)
     + (high > 0.52 && !hot(p, 'goggles') ? 0.2 : 0)
-  p.health = clamp(p.health - harm * dt, 0, 100)
+  p.health = clamp(p.health - harm * dt * (pace + 1) / 2, 0, 100)
   if (p.health <= 0) return end(p, 'failed', 'exhausted')
   if (c.mission === 'climb' && !p.summit && p.s >= lengthOf(c)) {
     p.summit = p.returning = true
@@ -263,8 +311,9 @@ export function step(c: Course, p: Climber, controls: Controls, dt: number, anch
     p.heldUntil = p.time + 3.2
     tell(p, 'summit')
   }
+  if (c.mission === 'climb' && p.summit && p.s <= homeOf(c)) return end(p, 'safe', 'saved')
   if (p.s <= 0.1 && p.returning) {
-    if (c.mission === 'recovery' ? p.caches > 0 : p.summit) end(p, 'safe', 'saved')
+    if (c.mission === 'recovery' && p.caches > 0) end(p, 'safe', 'saved')
     else end(p, 'retreated', 'retreated')
   }
 }
