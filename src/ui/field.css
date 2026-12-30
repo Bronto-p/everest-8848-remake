@@ -48,6 +48,12 @@
 .dispatch p{font-size:16px;line-height:1.6;margin-top:3px;text-wrap:pretty}
 .dispatch:empty,.cue:empty,.context-action:empty,.hud.resting .dispatch{display:none}
 .cue{background:#0b1017cc;border-radius:3px;font-weight:500;font-size:14px;line-height:1.45;padding:7px 14px;text-align:center}
+.ladder{padding:9px 16px 13px;width:min(330px,78vw);display:grid;gap:9px}.ladder[hidden]{display:none}
+.ladder span{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:13px}.ladder b{font-size:14px}.ladder em{font-style:normal;opacity:.78}
+.beam{position:relative;height:6px;border-radius:3px;background:#ffffff24;display:block}
+.beam .safe{position:absolute;left:50%;top:0;height:100%;transform:translateX(-50%);background:#5fcf9a;border-radius:3px}
+.beam .needle{position:absolute;top:-5px;width:6px;height:16px;margin-left:-3px;border-radius:2px;background:#fff;box-shadow:0 0 0 2px #0b1017}
+.ladder.off em{color:var(--accent);opacity:1;font-weight:700}.ladder.off .safe{background:#5fcf9a66}.ladder.off .needle{background:var(--accent)}
 .cue.danger{color:#1c0f07!important;background:var(--accent);font-weight:700}
 .action{min-height:50px;padding-inline:22px;font-size:16px}
 .controls{bottom:var(--edge);align-items:flex-end;justify-content:flex-end}
@@ -114,8 +120,9 @@ body[data-controls=touch] .touch-pad{display:flex}body[data-controls=touch] .con
 .flight .secondary{min-height:44px;font-size:14px;padding:6px 14px}
 .subtitle-line{position:absolute;z-index:2;left:50%;bottom:calc(8.5% + 22px);transform:translateX(-50%);text-align:center;width:max-content;max-width:90%;padding:6px 18px 8px;background:#0a0f15c7;border-radius:4px}
 .subtitle-line small{display:inline-flex;align-items:center;gap:6px;color:var(--ice)}.subtitle-line p{font-size:clamp(16px,1.7vw,21px);line-height:1.6;font-weight:500}
-.film-dip{position:absolute;inset:0;pointer-events:none;animation:dip 8.8s linear forwards;background:#05080c}
-@keyframes dip{0%{opacity:1}6%,63%{opacity:0}67%{opacity:1}72%,100%{opacity:0}}
+.film-dip{position:absolute;inset:0;pointer-events:none;opacity:1;background:#05080c}
+.flight:before,.flight:after{transition:transform 1.4s ease-in-out}.flight.open:before{transform:translateY(-100%)}.flight.open:after{transform:translateY(100%)}
+.subtitle-line{transition:opacity .25s}.subtitle-line.quiet{opacity:0}
 
 .map{--edge:clamp(8px,1.3vw,20px);background:linear-gradient(180deg,#05080c99,transparent 15%,transparent 72%,#05080cb3)}
 .map header{position:absolute;inset:var(--edge) auto auto var(--edge);display:flex;align-items:center;gap:12px;z-index:3}

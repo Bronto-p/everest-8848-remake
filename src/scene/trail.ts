@@ -64,8 +64,8 @@ function bridge(g: Ground, at: number, material: Material, offset=0) {
       k.rod([end[0],end[1]-.38,end[2]],[end[0],end[1]+.17,end[2]],.057,rubber)
     }
   }
-  for(let i=0;i<=45;i++){
-    const s=at+span*(2*i/45-1)
+  for(let i=0;i<=36;i++){
+    const s=at+span*(2*i/36-1)
     const a=section(s,-.9,.115),b=section(s,.9,.115)
     k.rod(a,b,.054,i%9===0?gold:steel,.054,4)
     for(const side of [-1,1]){

@@ -53,6 +53,12 @@ export const archiveAt = (c: Course, s: number) =>
 export const cacheAt = (s: number) => CACHES.findIndex(x => Math.abs(x - s) < 9)
 export const laneWidth = (route: Route) => route === 'free' ? 28 : 6
 export const bridgeEdge = (c: Course) => c.twoBridges ? 1.78 : .8
+/** The line a climber balances along. Paired ladders carry two abreast, so each half has its own. */
+export const ladderLane = (c: Course, x: number) => c.twoBridges ? (x < 0 ? -1 : 1) * (Math.abs(x) < .995 ? .5 : 1.49) : 0
+/** Lean on a ladder: 0 centred, 1 at the edge. Null away from a crossing. */
+export const lean = (c: Course, p: { s: number; x: number }) =>
+  c.route !== 'free' && inCrossing(c, p.s) ? clamp((p.x - ladderLane(c, p.x)) / .8, -1, 1) : null
+export const STEADY = .56
 export const teamLane = (slot: number) => (slot % 2 ? 1 : -1) * (slot < 2 ? .5 : 1.49)
 export const tentLane = (x:number, slot?:number) => slot===undefined || Math.abs(x)>6 ? x
   : (slot % 2 ? 1 : -1) * (slot < 2 ? 2.35 : 5.15)

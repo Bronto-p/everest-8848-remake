@@ -55,7 +55,7 @@ export class Post {
       }
       gl_FragColor=vec4(vec3(clamp(1.-total/10.*2.5,0.,1.)),1.);
     }`, { depth: { value: null }, inverseP: { value: this.inverse }, px: { value: new Vector2() }, aspect: { value: 1 }, focal: { value: 1 } })
-  private final = pass(`uniform sampler2D map,bloom,shade,depth; uniform vec2 aoPx; uniform mat4 reproject; uniform float smear,useAO,clock,storm,cold,pulse,near,far;
+  private final = pass(`uniform sampler2D map,bloom,shade,depth; uniform vec2 aoPx; uniform mat4 reproject; uniform float smear,keep,useAO,clock,storm,cold,pulse,near,far;
     float linear(float z){ return near*far/(far-z*(far-near)); }
     float occlusion(){
       float z=linear(texture2D(depth,uv0).r), sum=0., w=0.;
@@ -73,13 +73,13 @@ export class Post {
     void main(){
       vec3 c=texture2D(map,uv0).rgb;
       float z=texture2D(depth,uv0).r;
-      if(smear>0.&&linear(z)>1.5){
+      if(smear>0.&&linear(z)>max(1.5,keep)){
         // Where was this point a frame ago? Average along that path. The climber's own hands stay sharp.
         vec4 was=reproject*vec4(vec3(uv0,z)*2.-1.,1.);
         vec2 path=(uv0-(was.xy/was.w*.5+.5))*smear; path*=min(1.,.028/max(length(path),1e-5));
         if(length(path)>.0006){
           float w=1.;
-          for(int i=0;i<6;i++){ vec2 u=uv0+path*((float(i)+.5)/6.-.5); float k=linear(texture2D(depth,u).r)>1.5?1.:0.; c+=texture2D(map,u).rgb*k; w+=k; }
+          for(int i=0;i<6;i++){ vec2 u=uv0+path*((float(i)+.5)/6.-.5); float k=linear(texture2D(depth,u).r)>max(1.5,keep)?1.:0.; c+=texture2D(map,u).rgb*k; w+=k; }
           c/=w;
         }
       }
@@ -98,7 +98,7 @@ export class Post {
       c+=(fract(sin(dot(gl_FragCoord.xy+mod(clock,7.)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.014;
       gl_FragColor=vec4(c,1.);
     }`, { map: { value: null }, bloom: { value: null }, shade: { value: null }, depth: { value: null }, aoPx: { value: new Vector2() }, useAO: { value: 1 },
-      clock: { value: 0 }, storm: { value: 0 }, cold: { value: 0 }, pulse: { value: 0 }, near: { value: .1 }, far: { value: 100 }, reproject: { value: new Matrix4() }, smear: { value: 0 } })
+      clock: { value: 0 }, storm: { value: 0 }, cold: { value: 0 }, pulse: { value: 0 }, near: { value: .1 }, far: { value: 100 }, reproject: { value: new Matrix4() }, smear: { value: 0 }, keep: { value: 0 } })
   private last = new Matrix4()
   private now = new Matrix4()
   private seen = new Vector3()
@@ -122,7 +122,7 @@ export class Post {
     r.render(this.scene, this.flat)
     r.autoClear = auto
   }
-  render(r: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, look: { clock: number; storm: number; cold: number; pulse: number; ao: boolean; blur: boolean }) {
+  render(r: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, look: { clock: number; storm: number; cold: number; pulse: number; ao: boolean; blur: boolean; keep?: number }) {
     const shadows = r.shadowMap.needsUpdate
     r.setRenderTarget(this.main)
     r.render(scene, camera)
@@ -165,6 +165,7 @@ export class Post {
     const jump = Math.hypot(at[12] - this.seen.x, at[13] - this.seen.y, at[14] - this.seen.z)
     this.now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     u.reproject.value.copy(this.now).invert().premultiply(this.last)
+    u.keep.value = look.keep ?? 0
     u.smear.value = look.blur && jump < 1.5 ? .55 : 0
     this.last.copy(this.now); this.seen.set(at[12], at[13], at[14])
     u.near.value = camera.near; u.far.value = camera.far

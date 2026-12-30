@@ -1,7 +1,7 @@
 import { btn, icon, mmss, round, type SymbolName } from './icons.ts'
 import { actionsText, noticeText, type Trek } from '../play/game.ts'
 import type { Action } from '../../shared/trek.ts'
-import { RESCUE_TIME, altitude, conditions, countBits, lengthOf } from '../../shared/route.ts'
+import { RESCUE_TIME, STEADY, altitude, conditions, countBits, lengthOf } from '../../shared/route.ts'
 import type { View } from '../scene/world.ts'
 import type { Input } from '../play/input.ts'
 
@@ -40,7 +40,8 @@ export function hud(online:boolean){
         <button class="relay glass" id="relay" data-cmd="guide" aria-label="信号接力"></button>
       </div>
     </div>
-    <div class="lower"><div id="dispatch" class="dispatch" aria-live="polite"></div><div id="cue" class="cue" aria-live="polite"></div><div class="context-action" id="context"></div></div>
+    <div class="lower"><div id="dispatch" class="dispatch" aria-live="polite"></div><div class="ladder glass" id="ladder" role="img" aria-label="冰桥平衡" hidden>
+      <span><b>冰桥平衡</b><em id="ladder-tip"></em></span><i class="beam"><i class="safe" style="width:${STEADY*100}%"></i><i class="needle" id="needle"></i></i></div><div id="cue" class="cue" aria-live="polite"></div><div class="context-action" id="context"></div></div>
     <div class="controls">
       <div class="touch-pad">
         <div class="stick" data-hold="stick">
@@ -113,6 +114,15 @@ export function renderHud(run:Trek,view:View,input:Input,lesson=-1){
       card.innerHTML=`<div><em>${lesson+1}/4</em><b>${lessons[lesson][0]}</b>${btn('skip-lesson','跳过')}</div><p>${lessons[lesson][1]}</p>`
     }
   }
+  const tilt=run.tilt, ladder=byId('ladder')!
+  ladder.hidden=tilt===null
+  if(tilt!==null){
+    const off=Math.abs(tilt)>STEADY&&!view.controls.rope
+    byId('needle')!.style.left=50+tilt*50*(p.returning?-1:1)+'%'
+    ladder.classList.toggle('off',off)
+    const touch=matchMedia('(pointer:coarse)').matches
+    setText('ladder-tip',view.controls.rope?'护绳已抓紧':off?((tilt>0)!==p.returning?'向左':'向右')+'稳住':touch?'左右推摇杆，或按住抓绳':'A / D 微调，或按住空格抓绳')
+  }
   const warning=run.warning
   const latest=p.time-p.noticeAt<3.25?noticeText[p.notice]:''
   const message=warning||latest||''
@@ -145,5 +155,5 @@ export function renderHud(run:Trek,view:View,input:Input,lesson=-1){
 
 export function flight(){
   return `<section class="flight"><header><div><b>登山队员</b><i>/</i><span id="shot-label">绒布冰川</span></div>${btn('skip','跳过过场','right','secondary')}</header>
-    <div class="subtitle-line"><small>${icon('radio',15)} 飞行员</small><p id="pilot"></p></div><div class="film-dip"></div></section>`
+    <div class="subtitle-line quiet"><small>${icon('radio',15)} <span id="pilot-name"></span></small><p id="pilot"></p></div><div class="film-dip"></div></section>`
 }

@@ -1,6 +1,6 @@
 import { act, newClimber, score, step, type Action, type Climber, type Controls } from '../../shared/trek.ts'
 import {
-  ARCHIVES, CACHES, CAMPS, CROSSINGS, LENGTH, STATIONS, archiveAt, cacheAt, campAt, clamp, homeCamp, homeOf, inCrossing, lengthOf, stationAt,
+  ARCHIVES, CACHES, CAMPS, CROSSINGS, LENGTH, STATIONS, archiveAt, cacheAt, campAt, clamp, homeCamp, homeOf, inCrossing, lean, lengthOf, stationAt,
   type Route, type Course,
 } from '../../shared/route.ts'
 import { beijingDay, type Checkpoint, type Difficulty, type Journal } from '../host/journal.ts'
@@ -220,13 +220,15 @@ export class Trek {
     const i=STATIONS.findIndex((t,index)=>(p.returning?t*n<p.s+8:t*n>p.s-8)&&!(p.samples&1<<index))
     return i<0?null:{index:i,name:stationTitles[this.course.route][i],away:Math.round(Math.abs(STATIONS[i]*n-p.s))}
   }
+  /** Where the climber stands on a ladder, from -1 to 1, or null off the bridge. */
+  get tilt(){return this.body.outcome==='active'?lean(this.course,this.body):null}
   get warning(){
     const p=this.body
     if(p.shelterUntil&&p.time<p.shelterUntil)return '休整 '+Math.ceil(p.shelterUntil-p.time)+'s · 体力 '+Math.round(p.stamina)+'% · '+p.temperature.toFixed(1)+'°C'
     if(p.nextIce-p.time<3.3&&p.s>35)return '落冰将至 · 蹲下或抓绳'
     if (p.frozen)return '氧阀冻结 · 解冻后恢复供氧'
     const sign=p.returning?-1:1
-    if(this.course.route!=='free'&&(inCrossing(this.course,p.s)||inCrossing(this.course,p.s+sign*9)))return '穿越冰隙 · 按住抓绳'
+    if(this.course.route!=='free'&&(!inCrossing(this.course,p.s)&&inCrossing(this.course,p.s+sign*9)))return '前方冰桥 · 稳住重心，或按住抓绳'
     if(p.health<25&&p.stock.medicine)return '健康过低 · 使用急救包'
     if(p.focus<30)return '意识模糊 · 脚步开始飘，供氧或扎营'
     if(p.spo2<75&&p.oxygen&&p.flow<3)return '血氧偏低 · 调高供氧'

@@ -1,5 +1,5 @@
 import {
-  Color, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, DoubleSide, Quaternion, Vector3, BufferGeometry, type Texture,
+  Color, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, DoubleSide, Quaternion, Vector3, BufferAttribute, BufferGeometry, type Texture,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { noise, randomSource } from './noise.ts'
@@ -41,6 +41,7 @@ export function debris(g: Ground, models: Models, stone: Texture, frost: Texture
   const stoneCoat = dress(models.rocks.boulder_a.material, { snow: .82, grain: stone })
   const pebbleCoat = dress(models.rocks.pebble_a.material, { snow: .5, anisotropy: 1 })
   const glacier = dress(models.ice.serac_a.material, { ice: true, grain: frost })
+  const abyss = dress(models.ice.serac_a.material, { ice: true, deep: true, grain: frost })
   const boulders = ['boulder_a', 'boulder_b', 'boulder_c', 'slab_a']
   const seracs = ['serac_a', 'serac_b', 'serac_c', 'serac_d']
   const turn = (tilt: number) => new Euler((rng() - .5) * tilt, rng() * Math.PI * 2, (rng() - .5) * tilt)
@@ -102,7 +103,7 @@ export function debris(g: Ground, models: Models, stone: Texture, frost: Texture
     root.add(group)
   }
   if (g.route !== 'free') for (const t of CROSSINGS[g.route]) {
-    const walls = crevasse(g, t * DEPTH, models.ice.ice_wall, glacier)
+    const walls = crevasse(g, t * DEPTH, models.ice.ice_wall, abyss)
     // The glacier breaks up around a crevasse: towers crowd both lips and lean toward the gap.
     const field = new Group(), towers = new Scatter(), at = t * DEPTH
     for (const side of [-1, 1]) for (let i = 0; i < 15; i++) {
@@ -129,15 +130,19 @@ export function debris(g: Ground, models: Models, stone: Texture, frost: Texture
 /** Sculpted panels bent to follow the lip on both sides of the gap. */
 function crevasse(g: Ground, q: number, panel: Part, material: Part['material']) {
   const axis = g.axis(q), width = 7, pieces: BufferGeometry[] = []
-  for (const side of [-1, 1]) for (let n = -4; n <= 4; n++) {
-    const geo = panel.geometry.clone(), p = geo.getAttribute('position'), normal = geo.getAttribute('normal')
+  // Three tiers step inward as they drop, so the walls close toward the dark.
+  for (const tier of [0, 1, 2]) for (const side of [-1, 1]) for (let n = -4; n <= 4; n++) {
+    const geo = panel.geometry.clone(), p = geo.getAttribute('position'), normal = geo.getAttribute('normal'), sunk = new Float32Array(p.count)
     for (let i = 0; i < p.count; i++) {
-      const u = p.getX(i) + n * width, wobble = .55 * noise(u / 6.5, q + side * 9) * Math.min(1, Math.abs(u) / 5)
+      const u = p.getX(i) + (n + tier * .37) * width, wobble = .55 * noise(u / 6.5, q + side * 9) * Math.min(1, Math.abs(u) / 5)
       const x = axis + side * u, lip = g.terrain(x, q + side * 8.2)
       // side = +1 is the far wall. It faces back toward the climber (+z).
-      p.setXYZ(i, x, p.getY(i) + lip - .03, -(q + side * (6.75 + wobble)) + side * p.getZ(i))
+      const drop = p.getY(i) - tier * 7.4
+      sunk[i] = Math.min(1, Math.max(0, -drop) / 22)
+      p.setXYZ(i, x, drop + lip - .03, -(q + side * (6.75 + wobble - tier * (1.15 + .7 * noise(u / 4.3, q + tier * 7)))) + side * p.getZ(i))
       normal.setXYZ(i, side * normal.getX(i), normal.getY(i), side * normal.getZ(i))
     }
+    geo.setAttribute('sunk', new BufferAttribute(sunk, 1))
     pieces.push(geo)
   }
   // Mirroring x and z together is a half turn, so winding stays correct for both sides.

@@ -3,7 +3,7 @@ import {
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
-export const kits = ['rocks', 'ice', 'camp', 'glove', 'sleeve', 'tools', 'climber'] as const
+export const kits = ['rocks', 'ice', 'camp', 'glove', 'sleeve', 'tools', 'climber', 'helicopter'] as const
 export type Kit = (typeof kits)[number]
 export type Part = { geometry: BufferGeometry; material: MeshStandardMaterial }
 export type Models = Record<Kit, Record<string, Part>>
@@ -43,6 +43,8 @@ type Dress = {
   snow?: number
   /** Glacial ice: light scattered through thin edges. */
   ice?: boolean
+  /** Crevasse walls: needs a `sunk` attribute, 0 at the lip and 1 at the bottom. */
+  deep?: boolean
   anisotropy?: number
   /** Raw stone photograph-scale detail, laid on in world metres so large blocks stay sharp. */
   grain?: Texture
@@ -50,20 +52,20 @@ type Dress = {
 const linear = (c: string | Color) => c instanceof Color ? c : new Color(c)
 
 /** Same baked maps, different finish. Every variant shares textures, so extra suits cost no memory. */
-export function dress(base: MeshStandardMaterial, { tint, snow = 0, ice = false, anisotropy = 4, grain }: Dress = {}) {
+export function dress(base: MeshStandardMaterial, { tint, snow = 0, ice = false, deep = false, anisotropy = 4, grain }: Dress = {}) {
   const m = base.clone()
   m.envMapIntensity = 1
   for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = anisotropy
   const dye = { value: linear(tint ?? '#ffffff') }, depth = { value: snow }, stone = { value: grain }
-  m.customProgramCacheKey = () => ['dress', !!tint, snow > 0, ice, !!grain].join()
+  m.customProgramCacheKey = () => ['dress', !!tint, snow > 0, ice, deep, !!grain].join()
   m.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     s.uniforms.dye = dye; if (grain) s.uniforms.stoneGrain = stone; s.uniforms.snowDepth = depth
-    s.vertexShader = 'varying vec3 groundPos;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    s.vertexShader = (deep ? 'attribute float sunk; varying float vSunk;\n' : '') + 'varying vec3 groundPos;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       vec4 gp=vec4(transformed,1.);
       #ifdef USE_INSTANCING
         gp=instanceMatrix*gp;
       #endif
-      groundPos=(modelMatrix*gp).xyz;`)
+      groundPos=(modelMatrix*gp).xyz;${deep ? 'vSunk=sunk;' : ''}`)
     let f = s.fragmentShader
     if (tint) f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       diffuseColor.rgb*=mix(vec3(1.),dye*1.18,texture2D(roughnessMap,vRoughnessMapUv).r);`)
@@ -87,6 +89,14 @@ export function dress(base: MeshStandardMaterial, { tint, snow = 0, ice = false,
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.80,.85,.91),settled);
       roughnessFactor=mix(roughnessFactor,.88,settled);
       normal=normalize(mix(normal,normalize(vNormal)*faceDirection,settled*.72));` : ''}`)
+    // Old ice drinks the red out of daylight, so a crevasse turns from white to cyan to blue-black as it drops.
+    if (deep) f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      float bare=texture2D(roughnessMap,vRoughnessMapUv).r;
+      float seam=.5+.5*sin(groundPos.y*2.3+sin(groundPos.x*.55)*1.4+sin(groundPos.x*.17)*2.);
+      float fall=vSunk+.035*(seam-.5);
+      vec3 drink=mix(vec3(1.),vec3(.40,.68,.82),smoothstep(.01,.12,fall)*(.3+.7*bare))*mix(vec3(1.),vec3(.26,.46,.64),smoothstep(.10,.40,fall))*mix(1.,.05,smoothstep(.26,.80,fall))*mix(1.,.80+.32*seam,smoothstep(.02,.1,fall));
+      reflectedLight.directDiffuse*=drink; reflectedLight.indirectDiffuse*=drink; reflectedLight.directSpecular*=mix(1.,.2,smoothstep(.1,.5,fall)); reflectedLight.indirectSpecular*=drink;
+      reflectedLight.indirectDiffuse+=vec3(.010,.062,.100)*bare*(.5+seam)*dot(diffuseColor.rgb,vec3(.6))*smoothstep(.0,.10,fall)*(1.-smoothstep(.14,.62,fall))*1.5;`)
     if (ice) f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       vec3 body=vec3(.13,.29,.38)*texture2D(roughnessMap,vRoughnessMapUv).r;
       #if NUM_DIR_LIGHTS > 0
@@ -96,7 +106,7 @@ export function dress(base: MeshStandardMaterial, { tint, snow = 0, ice = false,
         reflectedLight.directDiffuse+=directionalLights[0].color*body*(back*.85+wrap*.10);
       #endif
       reflectedLight.indirectDiffuse+=body*pow(1.-abs(dot(normal,normalize(vViewPosition))),2.)*.22;`)
-    s.fragmentShader = 'varying vec3 groundPos; uniform vec3 dye; uniform float snowDepth;' + (grain ? 'uniform sampler2D stoneGrain;' : '') + '\n' + f
+    s.fragmentShader = (deep ? 'varying float vSunk;' : '') + 'varying vec3 groundPos; uniform vec3 dye; uniform float snowDepth;' + (grain ? 'uniform sampler2D stoneGrain;' : '') + '\n' + f
   }
   return m
 }

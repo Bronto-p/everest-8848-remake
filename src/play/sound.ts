@@ -1,5 +1,6 @@
 import type { Climber } from '../../shared/trek.ts'
 import type { CameraMode } from '../scene/world.ts'
+import { CUTS } from '../scene/cuts.ts'
 
 const clips=['ridge','drift','boots','breath','iceaxe','approach'] as const
 type Clip=typeof clips[number]
@@ -99,7 +100,30 @@ export class Soundscape {
   }
   approach(){
     this.intro=true
-    void this.opening?.then(()=>{if(this.intro)this.play('approach',0,undefined,.94)})
+    void this.opening?.then(()=>{if(this.intro)this.rotors()})
+  }
+  /** The recording holds steady after its first four seconds; overlapped takes of that carry the whole film. */
+  private rotors(){
+    const buffer=this.clips.get('approach'),ctx=this.ctx
+    if(!buffer||!ctx||this.muted||this.paused)return
+    const t=ctx.currentTime+.03,tone=ctx.createBiquadFilter(),level=ctx.createGain()
+    const [,deck,landing,step,walk,end]=CUTS
+    tone.type='lowpass'
+    // Muffled inside the cabin, open on the ground, falling away as the climber walks off.
+    tone.frequency.setValueAtTime(5200,t);tone.frequency.setTargetAtTime(760,t+deck,.05);tone.frequency.setTargetAtTime(9000,t+landing,.05);tone.frequency.setTargetAtTime(1500,t+walk,1.6)
+    level.gain.setValueAtTime(.0001,t);level.gain.linearRampToValueAtTime(.62,t+1.2);level.gain.setTargetAtTime(.9,t+deck,.1);level.gain.setTargetAtTime(1.05,t+landing,.5)
+    level.gain.setTargetAtTime(.62,t+step,.9);level.gain.setTargetAtTime(.05,t+walk,1.3)
+    tone.connect(level);level.connect(this.bus!)
+    const from=4.1,take=4.5,lap=.6
+    for(let at=0;at<end;at+=take-lap){
+      const source=ctx.createBufferSource(),fade=ctx.createGain()
+      source.buffer=buffer
+      fade.gain.setValueAtTime(.0001,t+at);fade.gain.linearRampToValueAtTime(1,t+at+lap);fade.gain.setValueAtTime(1,t+at+take-lap);fade.gain.linearRampToValueAtTime(.0001,t+at+take)
+      source.connect(fade);fade.connect(tone)
+      this.playing.add(source)
+      source.onended=()=>{this.playing.delete(source);source.disconnect();fade.disconnect()}
+      source.start(t+at,from,take)
+    }
   }
   tick(p:Climber,camera:CameraMode,wind:number){
     if(!this.ctx||this.paused)return

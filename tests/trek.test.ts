@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { homeOf, inCrossing, routes, SUMMIT, type Course } from '../shared/route.ts'
+import { CROSSINGS, homeOf, inCrossing, lean, LENGTH, routes, STEADY, SUMMIT, type Course } from '../shared/route.ts'
 import { act, newClimber, rest, score, step } from '../shared/trek.ts'
 import { decode } from '../shared/wire.ts'
 
@@ -68,4 +68,41 @@ test('a client cannot specify position, inventory, a result or arbitrary public 
   for (const forward of [1.1, -1.1, NaN, Infinity, '1', true]) {
     assert.equal(decode(JSON.stringify({ ...cmd, controls: { ...rest(), forward } })), null)
   }
+})
+
+/** Walk one ladder with a given pair of hands; returns wounds, seconds taken and the widest lean. */
+function crossLadder(seed: number, twoBridges: boolean, hands: (tilt: number) => { side?: number; rope?: boolean; fast?: boolean }) {
+  const c: Course = { route: 'north', mission: 'climb', seed, twoBridges }, p = newClimber(c), at = CROSSINGS.north[0] * LENGTH.north
+  p.s = at - 7.9; p.x = twoBridges ? -.5 : 0; p.time = 40 + seed; p.nextIce = 1e6
+  const from = p.time
+  let widest = 0
+  while (p.s < at + 7.9 && p.time < from + 40) {
+    const tilt = lean(c, p) ?? 0
+    widest = Math.max(widest, Math.abs(tilt))
+    step(c, p, { ...rest(), forward: 1, ...hands(tilt) }, 1 / 60)
+  }
+  return { hurt: 100 - p.health > 5, time: p.time - from, widest }
+}
+test('a ladder rocks: careless feet slip, steady hands or the rope cross unhurt', () => {
+  for (const pair of [false, true]) {
+    const runs = Array.from({ length: 40 }, (_, seed) => ({
+      careless: crossLadder(seed, pair, () => ({})),
+      // A person reacts late and in full key presses, not in perfect proportion.
+      steady: crossLadder(seed, pair, t => ({ side: Math.abs(t) > .2 ? -Math.sign(t) : 0 })),
+      roped: crossLadder(seed, pair, () => ({ rope: true })),
+    }))
+    const slips = runs.filter(r => r.careless.hurt).length
+    assert.ok(slips >= 12, 'careless crossings should often slip: ' + slips)
+    for (const { steady, roped } of runs) {
+      assert.ok(!steady.hurt && steady.widest < STEADY)
+      assert.ok(!roped.hurt)
+      assert.ok(steady.time < roped.time)
+    }
+  }
+})
+test('standing still on a ladder is safe', () => {
+  const c: Course = { route: 'north', mission: 'climb', seed: 3 }, p = newClimber(c)
+  p.s = CROSSINGS.north[0] * LENGTH.north; p.nextIce = 1e6
+  for (let i = 0; i < 300; i++) step(c, p, rest(), .05)
+  assert.equal(p.x, 0)
 })

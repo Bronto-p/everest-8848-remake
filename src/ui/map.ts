@@ -59,7 +59,7 @@ export function placeLabels(project:(at:number,x:number)=>{x:number;y:number;vis
       free=left>4&&left+w<W-(me?4:52)&&!clash(left,top,left+w,top+h)
       if(free)break
     }
-    const show=p.visible&&(free||me||n.classList.contains('active'))&&y>58&&y<H-60
+    const show=p.visible&&(free||me||n.classList.contains('active'))&&y>(x<430?58:24)&&y<H-60
     n.style.visibility=show?'visible':'hidden'
     if(show){used.push([left,top,left+w,top+h]);used.push([x-5,y-5,x+5,y+5])}
     n.style.transform=`translate(${Math.round(left)}px,${Math.round(top)}px)`

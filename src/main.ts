@@ -24,7 +24,8 @@ import { colorNames, home, gear, outcome } from './ui/lobby.ts'
 import { flight, hud, lessons, renderHud } from './ui/hud.ts'
 import { mapOverlay, placeLabels, stops, type Layer } from './ui/map.ts'
 import { Task, type TaskKind } from './ui/task.ts'
-import { pilot } from './play/lore.ts'
+import { radioCall } from './play/lore.ts'
+import { CUTS, dip, FILM, lineAt, shotAt } from './scene/cuts.ts'
 
 type Page='home'|'gear'|'air'|'play'|'map'|'photo'|'result'|'loading'
 const main=document.querySelector<HTMLElement>('#stage')!
@@ -750,6 +751,8 @@ canvas.addEventListener('webglcontextlost',e=>{
   e.preventDefault();pauseOnHide();message('画面暂时中断，正在等待恢复',8000)
 })
 canvas.addEventListener('webglcontextrestored',()=>message('画面已恢复'))
+/** Development only: holds the opening film on one frame. */
+let filmHold=false
 function tick(now:number){
   requestAnimationFrame(tick)
   if(!run||!world||canvas.hidden||document.hidden)return
@@ -763,17 +766,22 @@ function tick(now:number){
   const animating=(moving||current()==='task'||page==='air'||page==='gear'||page==='map'||page==='photo'||page==='result'||Boolean(run.online&&inPlay))
   if(!animating&&now-lastRender<190)return
   view.dt=dt
-  if(animating){view.time+=dt;phaseTime+=dt}
+  if(animating){view.time+=dt;phaseTime+=filmHold?0:dt}
   view.elapsed=phaseTime
   if(task&&current()==='task'){task.update(dt);view.task=task?.view}
   if(!run)return
   const p=run.body
   if(page==='air') {
-    const label=document.getElementById('shot-label')
-    if(label)label.textContent=phaseTime<5.9?(run.course.route==='south'?'昆布冰川':'绒布冰川'):'大本营　5200 m'
-    const line=document.getElementById('pilot'),said=pilot[Math.min(pilot.length-1,Math.floor(phaseTime/8.8*pilot.length))]
-    if(line&&line.textContent!==said)line.textContent=said
-    if(phaseTime>8.8)skipIntro()
+    const south=run.course.route==='south',shot=shotAt(phaseTime)
+    const label=document.getElementById('shot-label'),place=['珠峰上空',south?'昆布冰川':'绒布冰川','最后进近','大本营　5200 m','大本营　5200 m'][shot]
+    if(label&&label.textContent!==place)label.textContent=place
+    const line=document.getElementById('pilot'),who=document.getElementById('pilot-name'),said=lineAt(radioCall(south),phaseTime)
+    if(line&&who&&line.textContent!==(said?.words??'')){line.textContent=said?.words??'';who.textContent=said?.who??''}
+    line?.parentElement?.classList.toggle('quiet',!said||phaseTime>FILM-.9)
+    const cover=document.querySelector<HTMLElement>('.film-dip');if(cover)cover.style.opacity=String(dip(phaseTime))
+    // The frame opens up as the camera becomes the climber.
+    document.querySelector('.flight')?.classList.toggle('open',phaseTime>CUTS[4]+2.1)
+    if(phaseTime>=FILM)skipIntro()
   }
   if(inPlay){
     view.controls=input.read(p.returning)
@@ -867,6 +875,7 @@ if(import.meta.env.DEV){
       }
       return [Math.round(t.body.s),t.body.outcome,Math.round(t.body.time),t.warning]
     },
+    snowlineFilm:(t:number)=>{phaseTime=t;filmHold=t>=0;if(t<0)phaseTime=0},
     snowlineStats:()=>({
     page,dialog:current(),time:run?.body.time,progress:run?.body.s,outcome:run?.body.outcome,
     renderer:world?.stats,intervals:steps.slice(),online:radio.connection,controls:view.controls,
