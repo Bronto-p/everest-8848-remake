@@ -93,7 +93,7 @@ export class Ground {
     const gap = this.gap(q)
     if (gap > 0 && !bridge && this.route !== 'free') {
       const span = 1 - smooth(13, 33, d)
-      y -= (9.2 + 3 * noise(x / 3, q / 2.8)) * gap * span
+      y -= (21 + 3 * noise(x / 3, q / 2.8)) * gap * span
     }
     return y
   }

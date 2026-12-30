@@ -3,7 +3,7 @@ import {
   Object3D, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Points, Quaternion, Scene, SphereGeometry, Texture, Vector3,
   WebGLRenderer, type BufferGeometry, type WebGLRenderTarget,
 } from 'three'
-import { CAMPS, clamp, conditions, LENGTH, RESCUE_TIME, tentLane, type Course } from '../../shared/route.ts'
+import { CAMPS, clamp, conditions, inCrossing, lean, LENGTH, RESCUE_TIME, tentLane, type Course } from '../../shared/route.ts'
 import { has, hot, type Action, type Climber, type Controls } from '../../shared/trek.ts'
 import type { Member } from '../../shared/wire.ts'
 import { Ground } from './ground.ts'
@@ -21,6 +21,7 @@ import { Model, paint } from './model.ts'
 import { Weather } from './weather.ts'
 import { bivouac, closeDoor } from './shelter.ts'
 import { mix, smooth } from './noise.ts'
+import { CUTS } from './cuts.ts'
 import type { TaskView } from '../ui/task.ts'
 
 export type CameraMode = 'eyes' | 'follow' | 'air' | 'map' | 'fit'
@@ -33,6 +34,9 @@ export type View = {
   focus?:number; satellite?:boolean; blur?:boolean; /** The climber stands beside the result card instead of behind it. */ portrait?:boolean; task?:TaskView
 }
 const cameraHeights = { eyes: 1.69, follow: 1.78 }
+/** The flight sets off in the blue hour. Daylight reaches camp by the time the climber walks in. */
+const early=(t:number)=>.62-.22*smooth(CUTS[2],CUTS[3],t)-.40*smooth(CUTS[3]+.5,CUTS[5]-.6,t)
+
 /** Baked models and their maps are shared between scenes, so only what a scene made for itself is freed. */
 function disposeTree(root: Object3D) {
   const geometry = new Set<BufferGeometry>(), mats = new Set<Material>()
@@ -55,9 +59,9 @@ function disposeTree(root: Object3D) {
 function threeDRoute(g:Ground) {
   const k=new Model(),n=LENGTH[g.route]
   const points=new Array(241).fill(0).map((_,i)=>g.position(n*i/240,0,14).toArray())
-  k.tube(points,9,'#ff8a3c',320,8)
-  for(const t of [0,...CAMPS[g.route].map(c=>c.at),1]) k.oval(g.position(n*t,0,12).toArray(),[17,17,17],'#fff1d6')
-  const line=k.mesh(new MeshBasicMaterial({vertexColors:true,depthTest:false,fog:false}))
+  k.tube(points,6.5,'#ff9a30',320,8)
+  for(const t of [0,...CAMPS[g.route].map(c=>c.at),1]) k.oval(g.position(n*t,0,12).toArray(),[13,13,13],'#fff1d6')
+  const line=k.mesh(new MeshBasicMaterial({vertexColors:true,depthTest:false,fog:false,color:new Color().setScalar(1.9)}))
   line.renderOrder=18
   const here=new Mesh(new SphereGeometry(20,15,12),new MeshBasicMaterial({color:'#3eeaba',depthTest:false,fog:false}))
   here.renderOrder=19
@@ -134,6 +138,8 @@ export class World {
   private walk=0
   private speed=0
   private low=0
+  private peer=0
+  private roll=0
   private rope=0
   private heading=0
   private incline=0
@@ -209,7 +215,7 @@ export class World {
     }
     this.hands.reset()
     this.initial=true
-    this.walk=this.speed=this.rope=this.low=0
+    this.walk=this.speed=this.rope=this.low=this.peer=this.roll=0
     this.updateShadow=true
     this.budget=[]
   }
@@ -234,7 +240,7 @@ export class World {
     const fov=view==='air'?(this.camera.aspect<1?68:46):view==='fit'?38:view==='map'?46:this.camera.aspect<.75?76:64
     if(this.camera.fov!==fov)this.camera.fov=fov
     // The map leaves room for its caption along the bottom edge.
-    if(view==='map')this.camera.setViewOffset(w,h,0,h*.055,w,h)
+    if(view==='map')this.camera.setViewOffset(w,h,0,h*.082,w,h)
     else if(this.camera.view)this.camera.clearViewOffset()
     this.camera.updateProjectionMatrix()
   }
@@ -260,6 +266,8 @@ export class World {
     air.storm.value=storm
     air.warmth.value=.30+day*.62
     air.lightLevel.value=1-.18*storm
+    air.dusk.value=v.camera==='map'?1:v.camera==='air'?early(v.elapsed):0
+    if(v.camera==='map')air.warmth.value=.92
     air.haze.value=v.camera==='map'?.00002:.00011+.0035*storm*storm
     air.clock.value=v.time
     this.camera.getWorldDirection(air.head.value)
@@ -273,6 +281,7 @@ export class World {
     this.sun.color.setRGB(1,mix(.86,.60,warm),mix(.70,.33,warm))
     this.sun.intensity=5.3*(1-.86*storm)*this.exposed
     this.fill.intensity=.18+.25*storm
+    this.scene.environmentIntensity=v.camera==='air'?1-.62*air.dusk.value:1
     if(!this.env||Math.abs(storm-this.envStorm)>.16){
       this.env?.dispose()
       this.env=this.pmrem.fromScene(this.route.skyOnly,0,.1,9800)
@@ -330,8 +339,12 @@ export class World {
     if (person) this.hands.pose(this.camera.aspect,v.time,this.walk,v.reduced?0:this.speed,this.rope,has(body,'axe'),v.task)
     if(!(follow||person))return
     const yaw=this.heading+v.yaw
-    const pitch=clamp(v.pitch+this.incline*.86+(follow?-.13:.068),-1.34,1.34)
-    this.camera.rotation.set(pitch,yaw,0,'YXZ')
+    // On a ladder the eyes go to the next rung, and the body rocks with it.
+    const tilt=lean(this.course,body)
+    this.peer=mix(this.peer,g.route==='free'||!(inCrossing(this.course,s)||inCrossing(this.course,s+dir*3))?0:1,damping(2.6))
+    this.roll=mix(this.roll,(tilt??0)*dir*(1-.6*this.rope),damping(9))
+    const pitch=clamp(v.pitch+this.incline*.86+(follow?-.13:.068)-this.peer*(follow?.12:.36),-1.34,1.34)
+    this.camera.rotation.set(pitch,yaw,v.reduced?0:-this.roll*.055*this.peer,'YXZ')
     const step=v.reduced?0:this.speed*Math.sin(this.walk*2)*.026+Math.sin(v.time*2.1)*.008
     const camY=cameraHeights[follow?'follow':'eyes']-.37*this.low
     this.camera.position.copy(base)
@@ -408,16 +421,19 @@ export class World {
     } else if(v.camera==='map') {
       const near=v.focus!==undefined
       const target=near?g.position(LENGTH[g.route]*v.focus!):g.position(LENGTH[g.route]*.489)
-      if(!near)target.y=492
-      const radius=(near?1250:3150)*clamp(v.zoom,.36,1.55)*Math.max(1,.72/camera.aspect)
-      const from=this.mouse.set(Math.sin(v.orbit),0,Math.cos(v.orbit)).multiplyScalar(radius*(v.satellite?.05:.69))
-      from.y=radius*(v.satellite?1.12:near?.72:.94);from.add(target)
+      if(!near)target.y=v.satellite?492:385
+      // From the east the low sun rakes across every rib, and the summit stands against the sky.
+      const turn=v.orbit+(v.satellite?0:near?.5:.42)
+      const radius=(near?1180:3090)*clamp(v.zoom,.36,1.55)*Math.max(1,.72/camera.aspect)
+      const from=this.mouse.set(Math.sin(turn),0,Math.cos(turn)).multiplyScalar(radius*(v.satellite?.05:.86))
+      from.y=radius*(v.satellite?1.12:near?.56:.54);from.add(target)
       const ease=this.mapped?1-Math.exp(-v.dt*5):1
       this.mapped=true
       this.mapAim.lerp(target,ease);this.mapFrom.lerp(from,ease)
       camera.position.copy(this.mapFrom)
       camera.lookAt(this.mapAim)
       map.here.position.copy(g.position(p.s,p.x,26))
+      map.here.scale.setScalar(clamp(camera.position.distanceTo(map.here.position)/2900,.2,1))
     } else if (v.camera==='air') {
       // The film ends exactly where play begins: the climber's own eyes at the trailhead.
       const {position,quaternion}=this.begin

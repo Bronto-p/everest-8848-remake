@@ -1,7 +1,7 @@
 import {
   archiveAt, campAt, homeOf,
-  BASE, SUMMIT, LENGTH, RESCUE_TIME, CACHES, altitude, bridgeEdge, cacheAt, clamp, conditions,
-  countBits, inCrossing, laneWidth, lengthOf, stationAt,
+  BASE, SUMMIT, LENGTH, RESCUE_TIME, STEADY, CACHES, altitude, bridgeEdge, cacheAt, clamp, conditions,
+  countBits, inCrossing, ladderLane, laneWidth, lean, lengthOf, stationAt,
 } from './route.ts'
 import type { Course } from './route.ts'
 
@@ -240,18 +240,21 @@ export function step(c: Course, p: Climber, controls: Controls, dt: number, anch
   const { forward, side, crouch, rope, fast } = controls
   const norm = Math.max(1, Math.hypot(forward, side))
   const effort = locked ? 0 : Math.min(1, Math.hypot(forward, side))
-  const unsteady = crossing && !rope && c.route !== 'free'
+  const tilt = lean(c, p), balancing = tilt !== null && !rope
+  const unsteady = balancing && Math.abs(tilt) > STEADY
   const paced = fast && p.stamina > 8 && !crouch
   const speed = (paced ? 9.2 : 5.6) * (high > 0.68 && !hot(p, 'crampons') ? 0.63 : 1)
     * (high > 0.32 && !has(p, 'boots') ? 0.78 : 1) * (crossing && !has(p,'axe') ? 0.72 : 1)
-    * (p.stamina < 5 ? 0.54 : 1) * (rope || crouch ? 0.72 : 1) * (unsteady ? 0.4 : 1) * (p.focus < 20 ? 0.8 : 1)
+    * (p.stamina < 5 ? 0.54 : 1) * (rope || crouch ? 0.72 : balancing ? 0.82 : 1) * (unsteady ? 0.4 : 1) * (p.focus < 20 ? 0.8 : 1)
   const maxSide = laneWidth(c.route)
   if (!locked) {
     p.s = clamp(p.s + forward / norm * dt * speed, 0, lengthOf(c))
     const drift = (wind > 54 && !crouch && !rope) ? gust * (wind - 54) * 0.052 : 0
     // A dulled mind wanders off the line.
     const sway = effort * Math.max(0, 35 - p.focus) * .035 * Math.sin(p.time * .9)
-    p.x = clamp(p.x + (side / norm * 3.7 + drift + sway) * dt, -maxSide, maxSide)
+    // A ladder rocks underfoot. It tips further the more you lean, and holds still when you do.
+    const rock = balancing ? effort * (paced ? 1.6 : 1) * (.62 * Math.sin(p.time * 1.45 + c.seed) + .3 * Math.sin(p.time * 2.6) + .8 * (p.x - ladderLane(c, p.x))) : 0
+    p.x = clamp(p.x + (side / norm * (balancing ? 1.75 : 3.7) + drift + sway + rock) * dt, -maxSide, maxSide)
     if (rope) p.x = anchor + (p.x - anchor) * Math.exp(-4 * dt)
     if (unsteady && effort > 0 && p.hitUntil <= p.time) {
       p.health = Math.max(0, p.health - 9)

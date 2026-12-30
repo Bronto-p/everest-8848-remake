@@ -135,7 +135,7 @@ function surfaceShader(air: Air, textures: Landscape) {
         float hollow = (1.-site.a)*.12 + near*(lum(stone)-.30)*-.55;
         float cover = smoothstep(snowLine-.055,snowLine+.045,N.y+.1*site.b+hollow-.10*moraine);
         float grainy = .30*(.46-tex)+.16*(.5-small)+.10*(.5-grain);
-        cover = mix(cover, smoothstep(.40,.62,baked.b+grainy*(1.-.5*farMix)), natural);
+        cover = mix(cover, smoothstep(mix(.40,.26,dusk),mix(.62,.66,dusk),baked.b+grainy*(1.-.5*farMix)*(1.-.7*dusk)), natural);
         // Wind packs the summit ridge into one continuous crest.
         cover = max(cover, smoothstep(990.,1030.,world.y+9.*(patches-.5)+7.*(small-.5))*.97);
         cover = mix(cover, .91, site.b*(1.-moraine)*.68);
@@ -165,6 +165,7 @@ function surfaceShader(air: Air, textures: Landscape) {
         vec3 albedo = mix(rockBase*(1.-.34*rim),snowBase,cover);
         vec3 polished = texture2D(ice,planar*.085+vec2(grain*.2,0.),blurry).rgb;
         albedo = mix(albedo,mix(polished,vec3(lum(polished))*vec3(.62,.92,1.18),.35)*1.05,glaze*.86);
+        albedo = mix(albedo,vec3(.03,.10,.17),smoothstep(.40,.16,site.a));
         if(near>.01){
           vec3 bumpy = cover>.5 ? bump(snow,crustUV,3.4*near,N,lum(crust)) : bump(dirt,dirtUV,5.2*near*max(moraine,smoothstep(.70,.84,smoothN.y)),N,lum(texture2D(dirt,dirtUV).rgb));
           float ripple = sin(planar.x*2.1+planar.y*3.4+grain*26.+small*9.)*.045*cover*(1.-moraine);
@@ -190,13 +191,20 @@ function surfaceShader(air: Air, textures: Landscape) {
         direct += cover*.075*smoothstep(-.32,.22,ndl)*(1.-smoothstep(.22,.6,ndl))*site.r*shaded;
         float high = smoothstep(260.,860.,world.y)*natural;
         vec3 sunLight = sunTint()*mix(vec3(1.),vec3(1.75,1.02,.40),high*warmth)*mix(1.62,1.72,warmth)*lightLevel*(1.-storm*.94);
-        float occlusion = clamp(site.a,.34,1.)*mix(.80,1.,shaded)*sky;
+        float occlusion = clamp(site.a,.04,1.)*mix(.80,1.,shaded)*sky;
         vec3 skyLight = mix(vec3(.215,.315,.50),vec3(.235,.255,.425),warmth);
         skyLight = mix(skyLight,vec3(.17,.25,.50),natural*warmth*(1.-storm)*.8);
         skyLight = mix(skyLight,vec3(.36,.41,.48),storm*.9);
         vec3 sideGlow = horizon(normalize(vec3(N.x,.08,N.z)+1e-4))*.30;
         vec3 ambient = (skyLight*(.52+.48*N.y)+sideGlow*(1.-.55*N.y)+vec3(.05,.052,.066)*(1.-N.y))*occlusion*lightLevel;
+        // The chart is lit like the hour before nightfall: raking gold on the ridges, blue in the valleys.
+        float deep = smoothstep(-60.,560.,world.y);
+        ambient *= mix(vec3(1.),vec3(.30,.44,.70)*(.30+.85*deep),dusk);
+        sunLight *= mix(vec3(1.),vec3(1.30,.98,.72)*(.22+.90*deep),dusk);
+        direct = mix(direct,smoothstep(.10,.80,direct)*1.05,dusk);
         vec3 color = albedo*(sunLight*direct+ambient);
+        float level = world.y/52., contour = (1.-smoothstep(.0,1.3,abs(fract(level-.5)-.5)/max(fwidth(level),1e-4)))*(1.-smoothstep(.10,.34,fwidth(level)));
+        color += step(.99,dusk)*contour*vec3(.10,.16,.24)*(.25+.75*deep);
         // Grazing snow sparkle, only where crystals are resolvable.
         if(near>.01&&cover>.5){
           vec2 cell=floor(planar*95.); float h=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
@@ -217,6 +225,7 @@ function surfaceShader(air: Air, textures: Landscape) {
         float cloudBand = smoothstep(.42,.68,dust)*(1.-smoothstep(14.,72.,abs(world.y-264.-dust*82.)*.5))*smoothstep(360.,1500.,dist)*.20;
         color = mix(color,air,clamp(fog + cloudBand,0.,1.));
         color = valleyCloud(color,v,dist);
+        color = mix(color,vec3(.012,.026,.052),dusk*max(smoothstep(3000.,4600.,dist)*.9,fog*.92));
         gl_FragColor = vec4(color,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -281,10 +290,11 @@ export function buildMountain(g: Ground, air: Air, terrain: Landscape) {
       }
       const exposed = 1 - smooth(tilt - .07, tilt + .03, horizon)
       const cliff = Math.max(gap * (1 - smooth(14, 40, Math.abs(dx))), glacier * (0.65 + noise(x / 26, q / 19) * 0.55), broken * .53 * (1 - smooth(50, 110, Math.abs(dx))))
-      details[l] = exposed
+      const chasm = gap * (1 - smooth(13, 33, Math.abs(dx)))
+      details[l] = exposed * (1 - chasm)
       details[l + 1] = cliff
       details[l + 2] = (1 - smooth(0.68, 2.1, Math.abs(dx))) * smooth(-8, 6, q)
-      details[l + 3] = 1 - smooth(0, 1.7, horizon) * .56
+      details[l + 3] = (1 - smooth(0, 1.7, horizon) * .56) * (1 - .92 * chasm)
     }
   }
   const pos = new BufferAttribute(positions, 3)

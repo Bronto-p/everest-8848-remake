@@ -38,6 +38,8 @@ export const atmosphere = () => ({
   lightLevel: { value: 1 },
   /** 1 at first light, 0 in full morning. */
   warmth: { value: 1 },
+  /** 1 on the route chart, which is lit like the last hour before night. */
+  dusk: { value: 0 },
   head: { value: new Vector3(0, 0, -1) },
   lamp: { value: 0 },
   cloudsBelow: { value: 0 },
@@ -48,7 +50,7 @@ export type Air = ReturnType<typeof atmosphere>
 export const skyCommon = `
   uniform vec3 sun;
   uniform sampler2D cloud;
-  uniform float clock, storm, haze, lightLevel, warmth;
+  uniform float clock, storm, haze, lightLevel, warmth, dusk;
   vec3 sunTint(){ return mix(vec3(1.,.86,.70),vec3(1.,.60,.33),warmth); }
   vec3 horizon(vec3 dir){
     float side = dot(normalize(dir.xz+1e-4), normalize(sun.xz))*.5+.5;
@@ -57,6 +59,8 @@ export const skyCommon = `
     vec3 day = mix(vec3(.42,.57,.74),vec3(.78,.74,.66),side*side);
     vec3 line = mix(day,belt,warmth);
     line = mix(line,vec3(.40,.45,.52),storm*.92);
+    // Blue hour in the opening film: an ember band under a darkening sky.
+    if(dusk>.01&&dusk<.99)line = mix(line,mix(vec3(.62,.30,.27),vec3(1.05,.46,.20),side),dusk*.95);
     return line*lightLevel;
   }
   vec3 skyColor(vec3 ray){
@@ -111,6 +115,7 @@ export function skyDome(air: Air) {
         base = mix(base,horizon(ray),1.-smoothstep(-.02,.05,ray.y));
         // Snow bounce below the horizon, seen only by image-based lighting.
         base = mix(base,mix(vec3(.25,.31,.43),vec3(.46,.43,.44),.35+.3*warmth)*lightLevel,smoothstep(-.03,-.30,ray.y));
+        base = mix(base,mix(vec3(.022,.045,.085),vec3(.010,.022,.045),smoothstep(0.,.35,ray.y))+sunTint()*.10*pow(hot,3.),dusk>.99?1.:min(1.,dusk*1.25)*smoothstep(.0,.42,ray.y));
         gl_FragColor = vec4(base,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
