@@ -307,7 +307,7 @@ function finish(t:Trek){
   if(page==='result')return
   page='result'
   // One last look: the climber, with the mountain behind.
-  view.camera='follow';view.portrait=true;view.yaw=2.72;view.pitch=innerWidth>innerHeight*1.2?.05:.27;view.controls=rest()
+  view.camera='follow';view.portrait=true;view.yaw=2.72;view.pitch=innerWidth>innerHeight*1.2?.05:.33;view.controls=rest()
   clearModals()
   document.body.classList.remove('clean')
   sound.lobby()
@@ -680,7 +680,9 @@ function endLessons(){
 }
 function teach(t:Trek){
   if(lesson<0||current())return
-  if(lesson===0){turned+=Math.abs(view.yaw-lastYaw)+Math.abs(view.pitch-lastPitch);if(turned>.35)nextLesson()}
+  // Someone well up the trail has worked it out. Do not follow them to the summit with a card.
+  if(t.body.s>150){endLessons();return}
+  if(lesson===0){turned+=Math.abs(view.yaw-lastYaw)+Math.abs(view.pitch-lastPitch);if(turned>.35||t.body.s>20)nextLesson()}
   else if(lesson===1&&t.body.s>8)nextLesson()
   else if(lesson===3&&t.body.flow>0)nextLesson()
   lastYaw=view.yaw;lastPitch=view.pitch
