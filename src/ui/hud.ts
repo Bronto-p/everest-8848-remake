@@ -7,7 +7,7 @@ import type { Input } from '../play/input.ts'
 
 const gauges=[['health','健康'],['stamina','体力'],['hydration','水分'],['energy','饱食'],['focus','清醒']] as const
 export const lessons=[
-  ['仰望北壁','拖动画面，看一看前方的山。'],['迈出第一步','推动摇杆或按 W，沿路旗走八米。'],
+  ['仰望雪山','拖动画面，看一看前方的山。'],['迈出第一步','推动摇杆或按 W，沿路旗走八米。'],
   ['照顾身体','点一下身体读数，打开腕表。'],['打开氧气','把流量调到 1 L。高处要随时留意血氧。'],
 ] as const
 export function hud(online:boolean){

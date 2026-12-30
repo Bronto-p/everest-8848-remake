@@ -1,7 +1,7 @@
 {
   "name": "everest-8848-remake",
   "version": "0.1.0",
-  "description": "雪线之上 · 珠峰远征",
+  "description": "珠峰模拟器 8848 · 重制版",
   "private": true,
   "type": "module",
   "engines": {

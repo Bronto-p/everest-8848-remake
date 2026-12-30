@@ -117,11 +117,13 @@ function surfaceShader(air: Air, textures: Landscape) {
         vec3 axisW = pow(abs(smoothN),vec3(3.)); axisW /= axisW.x+axisW.y+axisW.z;
         vec3 stone = texture2D(rock,world.zy*.052+grain*.055).rgb*axisW.x+texture2D(rock,world.xy*.052+.4).rgb*axisW.z+texture2D(rock,planar*.052).rgb*axisW.y;
         stone = mix(stone,texture2D(rock,cliff*.0134+.31).rgb,.30+.45*farMix);
+        // From far off, repeating detail melts into its average instead of reading as tiles.
+        float blurry = 8.*smoothstep(140.,900.,dist);
         vec2 dirtUV = planar*.29;
-        vec3 grit = texture2D(dirt,dirtUV).rgb;
-        grit = mix(grit,texture2D(dirt,planar*.071+.37).rgb,.38);
+        vec3 grit = texture2D(dirt,dirtUV,blurry).rgb;
+        grit = mix(grit,texture2D(dirt,planar*.071+.37,blurry).rgb,.38);
         vec2 crustUV = planar*.143+vec2(grain*.09,0.);
-        vec3 crust = texture2D(snow,crustUV).rgb;
+        vec3 crust = texture2D(snow,crustUV,blurry).rgb;
         // Close up, a second octave of the same rock carries the grain.
         if(near>.01){ vec3 fine=texture2D(rock,world.zy*.37).rgb*axisW.x+texture2D(rock,world.xy*.37).rgb*axisW.z+texture2D(rock,planar*.37).rgb*axisW.y; stone*=mix(vec3(1.),fine/.30,near*.62); }
         float rockStrata = lum(texture2D(rock,cliff*.0085).rgb)*1.9;
@@ -140,7 +142,7 @@ function surfaceShader(air: Air, textures: Landscape) {
         float thaw = smoothstep(.545,.625,patches+.16*(.5-gritShade*2.)-.05*site.b);
         cover = mix(cover,thaw*.94,moraine);
         vec3 iceWall = texture2D(ice,vec2(world.x*.8+world.z*.34,world.y-world.z*.18)*.095).rgb;
-        float shelfAmount = smoothstep(.55,.9,site.g)*smoothstep(.24,.62,1.-N.y+small*.12);
+        float shelfAmount = smoothstep(.55,.9,site.g)*smoothstep(.24,.62,1.-N.y+small*.12)*(1.-.82*natural*smoothstep(250.,1100.,dist));
         vec3 rockBase = stone*mix(vec3(.80,.70,.62),vec3(1.12,.98,.88),clamp(rockStrata*1.25,0.,1.));
         // Far faces read as cool slate with paler limestone beds, not sand.
         float bedding = smoothstep(.2,.9,sin((world.y+.16*world.x+.10*world.z)*.045+grain*3.));
@@ -154,14 +156,14 @@ function surfaceShader(air: Air, textures: Landscape) {
         rockBase = mix(rockBase,grit*vec3(.92,.80,.70),moraine*smoothstep(.34,.81,N.y));
         rockBase = mix(rockBase,mix(vec3(lum(iceWall)),iceWall,.45)*vec3(.80,.95,1.05),shelfAmount);
         // Wind-polished glacier: old blue ice shows through the snow around seracs and crevasses.
-        float glaze = smoothstep(.24,.62,site.g)*smoothstep(.40,.56,patches+.30*(small-.5))*(1.-site.b*.55)*(1.-moraine)*smoothstep(.62,.8,smoothN.y);
+        float glaze = smoothstep(.24,.62,site.g)*smoothstep(.40,.56,mix(patches+.30*(small-.5),grain,smoothstep(120.,700.,dist)))*(1.-.45*smoothstep(400.,1800.,dist))*(1.-site.b*.55)*(1.-moraine)*smoothstep(.62,.8,smoothN.y);
         float powder = .84+.10*grain+.05*small;
         vec3 snowBase = mix(vec3(.80,.84,.89),crust*1.22,.42)*powder;
         snowBase *= 1.-.16*site.b*(.3+gritShade*2.)*(1.-farMix);
         // Dirt and stones stay wet and dark where snow is melting around them.
         float rim = cover*(1.-cover)*4.*moraine;
         vec3 albedo = mix(rockBase*(1.-.34*rim),snowBase,cover);
-        vec3 polished = texture2D(ice,planar*.085+vec2(grain*.2,0.)).rgb;
+        vec3 polished = texture2D(ice,planar*.085+vec2(grain*.2,0.),blurry).rgb;
         albedo = mix(albedo,mix(polished,vec3(lum(polished))*vec3(.62,.92,1.18),.35)*1.05,glaze*.86);
         if(near>.01){
           vec3 bumpy = cover>.5 ? bump(snow,crustUV,3.4*near,N,lum(crust)) : bump(dirt,dirtUV,5.2*near*max(moraine,smoothstep(.70,.84,smoothN.y)),N,lum(texture2D(dirt,dirtUV).rgb));
